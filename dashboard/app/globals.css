@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+/* ── Design tokens ───────────────────────────────────────────────────────── */
+
+:root {
+  --page-bg:      #f1f5f9;
+  --panel-bg:     #ffffff;
+  --border:       #e2e8f0;
+  --border-mid:   #cbd5e1;
+  --text:         #0f172a;
+  --text-sec:     #334155;
+  --text-muted:   #64748b;
+  --text-faint:   #94a3b8;
+  --green:        #16a34a;
+  --red:          #dc2626;
+  --amber:        #d97706;
+  --blue:         #2563eb;
+}
+
+/* ── Base ────────────────────────────────────────────────────────────────── */
+
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+body {
+  background-color: var(--page-bg);
+  color: var(--text);
+  font-family: 'Rajdhani', sans-serif;
+  min-height: 100vh;
+}
+
+.mono { font-family: 'Share Tech Mono', monospace; }
+
+/* ── Animations ──────────────────────────────────────────────────────────── */
+
+@keyframes live-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.4); opacity: 1; }
+  50%       { box-shadow: 0 0 0 5px rgba(220, 38, 38, 0);  opacity: 0.8; }
+}
+
+@keyframes fade-slide-down {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes blink-connect {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.3; }
+}
+
+@keyframes drone-float {
+  0%, 100% { transform: translateY(0); }
+  50%       { transform: translateY(-5px); }
+}
+
+@keyframes scan-move {
+  0%   { background-position: 0 0; }
+  100% { background-position: 0 400px; }
+}
+
+.live-dot  { animation: live-pulse      1.6s ease-in-out infinite; }
+.new-row   { animation: fade-slide-down 0.35s ease-out; }
+.connecting { animation: blink-connect  0.85s ease-in-out infinite; }
+.drone-icon { animation: drone-float    3s ease-in-out infinite; }
+
+.scan-overlay {
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 3px,
+    rgba(0,0,0,0.04) 3px,
+    rgba(0,0,0,0.04) 4px
+  );
+  animation: scan-move 7s linear infinite;
+}
+
+/* ── Scrollbar ───────────────────────────────────────────────────────────── */
+
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-mid); border-radius: 2px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-faint); }

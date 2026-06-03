@@ -1,0 +1,766 @@
+'use client';
+
+import { useState, useEffect, useCallback } from 'react';
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+type DiseaseClass =
+  | 'Bacterial Leaf Blight'
+  | 'Bacterial Leaf Streak'
+  | 'Bacterial Panicle Blight'
+  | 'Blast (Leaf Blast)'
+  | 'Brown Spot'
+  | 'Dead Heart'
+  | 'Downy Mildew'
+  | 'Hispa'
+  | 'Tungro';
+
+interface Detection {
+  id: string;
+  timestamp: string;
+  disease: DiseaseClass;
+  confidence: number;
+  lat: number;
+  lng: number;
+  frameId: string;
+}
+
+type MissionState = 'PRE-FLIGHT' | 'IN-FLIGHT' | 'LANDING' | 'COMPLETE';
+type StreamState  = 'Connected' | 'Disconnected' | 'Connecting';
+
+// ─── Constants ────────────────────────────────────────────────────────────────
+
+const DISEASES: DiseaseClass[] = [
+  'Bacterial Leaf Blight', 'Bacterial Leaf Streak', 'Bacterial Panicle Blight',
+  'Blast (Leaf Blast)', 'Brown Spot', 'Dead Heart', 'Downy Mildew', 'Hispa', 'Tungro',
+];
+
+const ABBREV: Record<DiseaseClass, string> = {
+  'Bacterial Leaf Blight': 'BLB',    'Bacterial Leaf Streak': 'BLS',
+  'Bacterial Panicle Blight': 'BPB', 'Blast (Leaf Blast)': 'BLAST',
+  'Brown Spot': 'BS',                'Dead Heart': 'DH',
+  'Downy Mildew': 'DM',              'Hispa': 'HISPA',
+  'Tungro': 'TUN',
+};
+
+const BASE_LAT = 3.1209;
+const BASE_LNG = 101.6559;
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function rand(min: number, max: number) { return Math.random() * (max - min) + min; }
+
+let counter = 0;
+function makeDetection(offsetMs = 0): Detection {
+  counter++;
+  return {
+    id: `DET-${String(counter).padStart(4, '0')}`,
+    timestamp: new Date(Date.now() - offsetMs).toISOString(),
+    disease: DISEASES[Math.floor(Math.random() * DISEASES.length)],
+    confidence: rand(0.53, 0.97),
+    lat: BASE_LAT + rand(-0.0009, 0.0009),
+    lng: BASE_LNG + rand(-0.0009, 0.0009),
+    frameId: `F${String(Math.floor(rand(100, 9999))).padStart(4, '0')}`,
+  };
+}
+
+function buildInitialDetections(): Detection[] {
+  return [
+    { ...makeDetection(0),      disease: 'Bacterial Leaf Blight',    confidence: 0.91 },
+    { ...makeDetection(8000),   disease: 'Blast (Leaf Blast)',        confidence: 0.94 },
+    { ...makeDetection(16000),  disease: 'Brown Spot',                confidence: 0.86 },
+    { ...makeDetection(24000),  disease: 'Hispa',                     confidence: 0.78 },
+    { ...makeDetection(32000),  disease: 'Bacterial Leaf Blight',    confidence: 0.83 },
+    { ...makeDetection(40000),  disease: 'Downy Mildew',              confidence: 0.71 },
+    { ...makeDetection(48000),  disease: 'Tungro',                    confidence: 0.67 },
+    { ...makeDetection(56000),  disease: 'Brown Spot',                confidence: 0.62 },
+    { ...makeDetection(64000),  disease: 'Dead Heart',                confidence: 0.58 },
+    { ...makeDetection(72000),  disease: 'Bacterial Leaf Streak',    confidence: 0.88 },
+    { ...makeDetection(80000),  disease: 'Hispa',                     confidence: 0.75 },
+    { ...makeDetection(88000),  disease: 'Blast (Leaf Blast)',        confidence: 0.82 },
+    { ...makeDetection(96000),  disease: 'Bacterial Panicle Blight', confidence: 0.55 },
+    { ...makeDetection(104000), disease: 'Brown Spot',                confidence: 0.79 },
+    { ...makeDetection(112000), disease: 'Tungro',                    confidence: 0.61 },
+    { ...makeDetection(120000), disease: 'Dead Heart',                confidence: 0.92 },
+    { ...makeDetection(128000), disease: 'Downy Mildew',              confidence: 0.64 },
+    { ...makeDetection(136000), disease: 'Bacterial Leaf Blight',    confidence: 0.89 },
+  ];
+}
+
+function getSev(conf: number) {
+  if (conf >= 0.80) return { text: '#dc2626', bg: 'rgba(220,38,38,0.08)',  border: 'rgba(220,38,38,0.18)' };
+  if (conf >= 0.65) return { text: '#d97706', bg: 'rgba(217,119,6,0.09)', border: 'rgba(217,119,6,0.20)' };
+  return               { text: '#16a34a', bg: 'rgba(22,163,74,0.08)',  border: 'rgba(22,163,74,0.18)' };
+}
+
+function fmtTime(iso: string) {
+  return new Date(iso).toLocaleTimeString('en-MY', { hour12: false });
+}
+function fmtCoords(lat: number, lng: number) {
+  return `${lat.toFixed(4)}°N  ${lng.toFixed(4)}°E`;
+}
+function fmtDuration(sec: number) {
+  const m = Math.floor(sec / 60).toString().padStart(2, '0');
+  const s = (sec % 60).toString().padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+// ─── Design tokens ────────────────────────────────────────────────────────────
+
+const T = {
+  pageBg:    '#f1f5f9',
+  panel:     '#ffffff',
+  border:    '#e5e7eb',
+  text:      '#111827',
+  textSec:   '#374151',
+  textMuted: '#6b7280',
+  textFaint: '#9ca3af',
+  shadow:    '0 1px 3px rgba(0,0,0,0.06), 0 0 0 1px rgba(0,0,0,0.04)',
+} as const;
+
+const card: React.CSSProperties = {
+  background: T.panel, borderRadius: 10, boxShadow: T.shadow, overflow: 'hidden',
+};
+const cardHead: React.CSSProperties = {
+  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+  padding: '9px 13px', borderBottom: `1px solid ${T.border}`, flexShrink: 0,
+};
+const panelTitle: React.CSSProperties = {
+  fontSize: 11, fontWeight: 700, color: T.text, letterSpacing: '0.01em',
+};
+
+// ─── GPS Map (compact: W=260 H=110 for 280px sidebar) ───────────────────────
+
+function GPSMap({ detections }: { detections: Detection[] }) {
+  const W = 260, H = 110;
+  const latMin = BASE_LAT - 0.0012, latMax = BASE_LAT + 0.0012;
+  const lngMin = BASE_LNG - 0.0012, lngMax = BASE_LNG + 0.0012;
+  const toX = (lng: number) => ((lng - lngMin) / (lngMax - lngMin)) * W;
+  const toY = (lat: number) => ((latMax - lat) / (latMax - latMin)) * H;
+
+  return (
+    <svg width="100%" viewBox={`0 0 ${W} ${H}`} style={{ display: 'block', borderRadius: 6 }}>
+      <rect width={W} height={H} fill="#f9fafb" rx={6} />
+      {Array.from({ length: 6 }).map((_, i) => (
+        <line key={`h${i}`} x1={0} y1={(H / 5) * i} x2={W} y2={(H / 5) * i} stroke="#e5e7eb" strokeWidth={0.5} />
+      ))}
+      {Array.from({ length: 8 }).map((_, i) => (
+        <line key={`v${i}`} x1={(W / 7) * i} y1={0} x2={(W / 7) * i} y2={H} stroke="#e5e7eb" strokeWidth={0.5} />
+      ))}
+      {/* Farm boundary */}
+      <rect x={52} y={22} width={156} height={66} rx={3}
+        fill="rgba(22,163,74,0.05)" stroke="rgba(22,163,74,0.22)" strokeWidth={1} strokeDasharray="4,3" />
+      {/* Detection dots */}
+      {detections.slice(0, 25).map((d) => {
+        const sev = getSev(d.confidence);
+        const x = toX(d.lng), y = toY(d.lat);
+        return (
+          <g key={d.id}>
+            <circle cx={x} cy={y} r={4.5} fill={sev.text} opacity={0.09} />
+            <circle cx={x} cy={y} r={2}   fill={sev.text} opacity={0.9} />
+          </g>
+        );
+      })}
+      {/* Drone crosshair */}
+      <line x1={W/2-5} y1={H/2} x2={W/2+5} y2={H/2} stroke="#2563eb" strokeWidth={0.9} opacity={0.5} />
+      <line x1={W/2} y1={H/2-5} x2={W/2} y2={H/2+5} stroke="#2563eb" strokeWidth={0.9} opacity={0.5} />
+      <circle cx={W/2} cy={H/2} r={3} fill="none" stroke="#2563eb" strokeWidth={0.9} opacity={0.5} />
+    </svg>
+  );
+}
+
+// ─── Telemetry Card ───────────────────────────────────────────────────────────
+
+function TelCard({ label, value, unit, bar, barColor }: {
+  label: string; value: string | number; unit: string; bar?: number; barColor?: string;
+}) {
+  return (
+    <div style={{
+      flex: 1, minWidth: 0, background: T.pageBg,
+      border: `1px solid ${T.border}`, borderRadius: 7, padding: '7px 9px',
+    }}>
+      <div style={{ fontSize: 9, color: T.textMuted, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 3 }}>
+        {label}
+      </div>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 3 }}>
+        <span className="mono" style={{ fontSize: 16, fontWeight: 700, color: T.text, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>
+          {value}
+        </span>
+        <span style={{ fontSize: 9, color: T.textFaint }}>{unit}</span>
+      </div>
+      {bar !== undefined && (
+        <div style={{ marginTop: 5, height: 3, background: T.border, borderRadius: 99, overflow: 'hidden' }}>
+          <div style={{
+            height: '100%', width: `${Math.min(100, bar)}%`,
+            background: barColor ?? '#16a34a', borderRadius: 99, transition: 'width 0.8s ease',
+          }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Mock bounding boxes ──────────────────────────────────────────────────────
+
+const MOCK_BOXES = [
+  { x: 72,  y: 52,  w: 112, h: 78, label: 'BLB',   conf: '91%', color: '#dc2626' },
+  { x: 310, y: 130, w: 90,  h: 68, label: 'BLAST', conf: '74%', color: '#d97706' },
+  { x: 420, y: 72,  w: 76,  h: 60, label: 'BS',    conf: '63%', color: '#16a34a' },
+];
+
+// ─── Dashboard ────────────────────────────────────────────────────────────────
+
+export default function Dashboard() {
+  const [streaming, setStreaming]       = useState(false);
+  const [streamState, setStreamState]   = useState<StreamState>('Disconnected');
+  const [missionState, setMissionState] = useState<MissionState>('IN-FLIGHT');
+  const [detections, setDetections]     = useState<Detection[]>([]);
+  const [newIds, setNewIds]             = useState<Set<string>>(new Set());
+  const [flightSec, setFlightSec]       = useState(847);
+  const [battery, setBattery]           = useState(68);
+  const [altitude, setAltitude]         = useState(12.4);
+  const [speed, setSpeed]               = useState(3.2);
+  const [mapKey, setMapKey]             = useState(0);
+  const [rtmpUrl, setRtmpUrl]           = useState('rtmp://192.168.1.42:1935/live');
+  const [currentFrameId, setCurrentFrameId] = useState('F0000');
+  const [frameRate, setFrameRate]       = useState(0.2); // frames/sec
+
+  useEffect(() => { setDetections(buildInitialDetections()); }, []);
+
+  useEffect(() => {
+    if (missionState !== 'IN-FLIGHT') return;
+    const t = setInterval(() => setFlightSec(s => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [missionState]);
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      setAltitude(a => +Math.max(0, a + rand(-0.3, 0.3)).toFixed(1));
+      setSpeed(s   => +Math.max(0, s + rand(-0.5, 0.5)).toFixed(1));
+      setBattery(b => Math.max(0, b - 0.015));
+      setMapKey(k  => k + 1);
+      setCurrentFrameId(`F${String(Math.floor(rand(1000, 9999))).padStart(4, '0')}`);
+      setFrameRate(+(rand(0.18, 0.25)).toFixed(2));
+    }, 2000);
+    return () => clearInterval(t);
+  }, []);
+
+  useEffect(() => {
+    if (!streaming) return;
+    const t = setInterval(() => {
+      const d = makeDetection(0);
+      setDetections(prev => [d, ...prev]);
+      setNewIds(prev => new Set(prev).add(d.id));
+      setTimeout(() => setNewIds(prev => { const n = new Set(prev); n.delete(d.id); return n; }), 1200);
+    }, 5500);
+    return () => clearInterval(t);
+  }, [streaming]);
+
+  const handleStreamToggle = useCallback(() => {
+    if (streaming) {
+      setStreaming(false);
+      setStreamState('Disconnected');
+    } else {
+      setStreamState('Connecting');
+      setTimeout(() => { setStreaming(true); setStreamState('Connected'); }, 1800);
+    }
+  }, [streaming]);
+
+  const exportCSV = useCallback(() => {
+    const rows = ['Timestamp,Disease Class,Confidence (%),Latitude,Longitude,Frame ID'];
+    detections.forEach(d => {
+      rows.push(`${d.timestamp},"${d.disease}",${(d.confidence * 100).toFixed(1)},${d.lat.toFixed(6)},${d.lng.toFixed(6)},${d.frameId}`);
+    });
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv' });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href = url; a.download = 'detections.csv'; a.click();
+    URL.revokeObjectURL(url);
+  }, [detections]);
+
+  // Derived stats
+  const totalDet     = detections.length;
+  const avgConf      = totalDet > 0 ? detections.reduce((s, d) => s + d.confidence, 0) / totalDet : 0;
+  const diseaseCount = detections.reduce<Record<string, number>>((acc, d) => {
+    acc[d.disease] = (acc[d.disease] ?? 0) + 1; return acc;
+  }, {});
+  const topDisease      = Object.entries(diseaseCount).sort((a, b) => b[1] - a[1])[0];
+  const framesProcessed = totalDet * 3 + 142;
+  const batteryColor    = battery > 50 ? '#16a34a' : battery > 25 ? '#d97706' : '#dc2626';
+
+  const MS: Record<MissionState, { color: string; bg: string; border: string }> = {
+    'PRE-FLIGHT': { color: '#4b5563', bg: '#f3f4f6',              border: '#d1d5db' },
+    'IN-FLIGHT':  { color: '#15803d', bg: 'rgba(22,163,74,0.1)', border: 'rgba(22,163,74,0.25)' },
+    'LANDING':    { color: '#b45309', bg: 'rgba(217,119,6,0.1)', border: 'rgba(217,119,6,0.25)' },
+    'COMPLETE':   { color: '#1d4ed8', bg: 'rgba(37,99,235,0.1)', border: 'rgba(37,99,235,0.25)' },
+  };
+  const ms = MS[missionState];
+  const streamColor = streamState === 'Connected' ? '#15803d' : streamState === 'Connecting' ? '#b45309' : T.textFaint;
+
+  // ── Render ──────────────────────────────────────────────────────────────────
+  return (
+    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: T.pageBg, color: T.text }}>
+
+      {/* ── Header ─────────────────────────────────────────────────────── */}
+      <header style={{
+        flexShrink: 0, zIndex: 50,
+        background: 'rgba(255,255,255,0.97)', backdropFilter: 'blur(10px)',
+        borderBottom: `1px solid ${T.border}`, boxShadow: '0 1px 0 rgba(0,0,0,0.04)',
+      }}>
+        <div style={{ padding: '0 20px', height: 52, display: 'flex', alignItems: 'center', gap: 12 }}>
+          {/* System name — leftmost */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{
+              width: 28, height: 28, borderRadius: 7, flexShrink: 0,
+              background: 'linear-gradient(135deg,#dcfce7,#bbf7d0)',
+              border: '1px solid rgba(22,163,74,0.22)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14,
+            }}>🌾</div>
+            <div style={{ fontSize: 13, fontWeight: 800, color: T.text, letterSpacing: '-0.01em', lineHeight: 1.15 }}>
+              Paddy Disease Monitoring System
+            </div>
+          </div>
+
+          <div style={{ width: 1, height: 24, background: T.border, margin: '0 2px' }} />
+
+          {/* Mission badge */}
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 99,
+            background: ms.bg, border: `1px solid ${ms.border}`,
+            fontSize: 10, fontWeight: 700, color: ms.color, letterSpacing: '0.04em',
+          }}>
+            {missionState === 'IN-FLIGHT' && (
+              <span className="live-dot" style={{ width: 5, height: 5, borderRadius: '50%', background: '#dc2626', display: 'inline-block', flexShrink: 0 }} />
+            )}
+            {missionState.replace('-', ' ')}
+          </div>
+
+          <div style={{ flex: 1 }} />
+
+          {/* Session timer */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div style={{ width: 5, height: 5, borderRadius: '50%', background: missionState === 'IN-FLIGHT' ? '#16a34a' : T.textFaint }} />
+            <div>
+              <div style={{ fontSize: 9, color: T.textFaint, fontWeight: 500, lineHeight: 1 }}>SESSION</div>
+              <div className="mono" style={{ fontSize: 13, fontWeight: 700, color: T.text, lineHeight: 1.1 }}>{fmtDuration(flightSec)}</div>
+            </div>
+          </div>
+
+          <div style={{ width: 1, height: 24, background: T.border, margin: '0 2px' }} />
+
+          {/* Hardware */}
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 7,
+            background: '#f3f4f6', border: `1px solid ${T.border}`,
+          }}>
+            <span style={{ fontSize: 12 }}>🚁</span>
+            <span style={{ fontSize: 10, fontWeight: 600, color: T.textSec }}>DJI Mini 2</span>
+            <span style={{ fontSize: 9, color: T.textFaint }}>· YOLOv8</span>
+          </div>
+        </div>
+      </header>
+
+      {/* ── Body ─────────────────────────────────────────────────────────── */}
+      <div style={{
+        flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column',
+        padding: '12px 18px', gap: 10, overflow: 'hidden',
+      }}>
+
+        {/* ── Stats bar — 4 separate cards ──────────────────────────────── */}
+        <div style={{ flexShrink: 0, display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 10 }}>
+          {([
+            { label: 'Total Detections', value: String(totalDet),        sub: 'this session',   accent: '#16a34a' },
+            { label: 'Most Detected',    value: topDisease ? ABBREV[topDisease[0] as DiseaseClass] : '--', sub: topDisease?.[0] ?? '-', accent: '#dc2626' },
+            { label: 'Avg Confidence',   value: totalDet > 0 ? `${(avgConf * 100).toFixed(1)}%` : '--',   sub: 'detection score', accent: '#d97706' },
+            { label: 'Frames Processed', value: String(framesProcessed), sub: 'extracted',      accent: '#2563eb' },
+          ] as const).map(({ label, value, sub, accent }) => (
+            <div key={label} style={{
+              ...card,
+              display: 'flex', alignItems: 'center', gap: 12,
+              padding: '11px 16px',
+              borderLeft: `3px solid ${accent}`,
+              borderRadius: 10,
+            }}>
+              <div style={{ fontSize: 26, fontWeight: 800, color: T.text, letterSpacing: '-0.02em', lineHeight: 1, flexShrink: 0 }}>
+                {value}
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 10, fontWeight: 700, color: T.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', lineHeight: 1 }}>
+                  {label}
+                </div>
+                <div style={{ fontSize: 10, color: T.textFaint, marginTop: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {sub}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* ── 3-column main grid ─────────────────────────────────────────
+              Col A (560px): Feed (fills height, 16:9 video at top)
+              Col B (1fr):   Detection Log (full height)
+              Col C (280px): Map  +  Telemetry  +  Disease Classes
+        ──────────────────────────────────────────────────────────────── */}
+        <div style={{
+          flex: 1, minHeight: 0,
+          display: 'grid',
+          gridTemplateColumns: '560px 1fr 280px',
+          gap: 10,
+        }}>
+
+          {/* ── Col A: Feed (fills full column height) ───────────────────── */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }}>
+
+            {/* Live Feed — fills column, video is 16:9 at top */}
+            <div style={{ ...card, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+              {/* Feed header */}
+              <div style={cardHead}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                  <div style={{ width: 6, height: 6, borderRadius: '50%', background: streaming ? '#dc2626' : '#d1d5db', flexShrink: 0 }}
+                    className={streaming ? 'live-dot' : ''} />
+                  <span style={{ ...panelTitle }}>{streaming ? 'Live Feed' : 'Feed Offline'}</span>
+                  <span className={streamState === 'Connecting' ? 'connecting' : ''} style={{
+                    fontSize: 9, fontWeight: 600, color: streamColor,
+                    background: streamState === 'Connected' ? 'rgba(22,163,74,0.08)' : streamState === 'Connecting' ? 'rgba(217,119,6,0.08)' : '#f3f4f6',
+                    border: `1px solid ${streamState === 'Connected' ? 'rgba(22,163,74,0.2)' : streamState === 'Connecting' ? 'rgba(217,119,6,0.2)' : T.border}`,
+                    padding: '1px 6px', borderRadius: 99,
+                  }}>{streamState}</span>
+                  {streaming && (
+                    <span style={{ fontSize: 9, fontWeight: 700, color: T.textMuted, background: '#f3f4f6', border: `1px solid ${T.border}`, padding: '1px 5px', borderRadius: 4 }}>4K</span>
+                  )}
+                </div>
+                <button onClick={handleStreamToggle} disabled={streamState === 'Connecting'} style={{
+                  fontSize: 10, fontWeight: 700, padding: '4px 10px', borderRadius: 6,
+                  cursor: streamState === 'Connecting' ? 'wait' : 'pointer', transition: 'all 0.15s',
+                  border: `1px solid ${streaming ? 'rgba(220,38,38,0.3)' : streamState === 'Connecting' ? 'rgba(217,119,6,0.3)' : 'rgba(22,163,74,0.3)'}`,
+                  background: streaming ? 'rgba(220,38,38,0.07)' : streamState === 'Connecting' ? 'rgba(217,119,6,0.07)' : 'rgba(22,163,74,0.07)',
+                  color: streaming ? '#dc2626' : streamState === 'Connecting' ? '#d97706' : '#15803d',
+                }}>{streaming ? 'Stop' : streamState === 'Connecting' ? 'Connecting…' : 'Start Stream'}</button>
+              </div>
+
+              {/* Video — 16:9 within 560px column = ~315px tall */}
+              <div style={{ position: 'relative', background: '#0a0e14', aspectRatio: '16/9', flexShrink: 0, overflow: 'hidden' }}>
+                {streaming ? (
+                  <>
+                    <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(160deg,#0b1e0d,#0c190e 40%,#071009)' }} />
+                    <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0.35 }}
+                      viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice">
+                      {Array.from({ length: 14 }).map((_, r) =>
+                        Array.from({ length: 22 }).map((_, c) => (
+                          <rect key={`${r}-${c}`} x={c*29} y={r*26} width={27} height={24} rx={1}
+                            fill={`hsl(${118+(r+c)%5*4},${35+(c%3)*6}%,${14+(r%4)*3}%)`} />
+                        ))
+                      )}
+                    </svg>
+                    <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
+                      viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice">
+                      {MOCK_BOXES.map(({ x, y, w, h, label, conf, color }) => (
+                        <g key={label}>
+                          <rect x={x} y={y} width={w} height={h} fill="none" stroke={color} strokeWidth={1.5} />
+                          <rect x={x} y={y-16} width={label.length*7+conf.length*7+16} height={15} fill={color} opacity={0.9} rx={2} />
+                          <text x={x+5} y={y-4} fill="#fff" fontSize={9} fontFamily="'Share Tech Mono',monospace" fontWeight="600">
+                            {label} · {conf}
+                          </text>
+                        </g>
+                      ))}
+                    </svg>
+                    <div className="scan-overlay" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }} />
+                    {/* REC badge */}
+                    <div style={{ position: 'absolute', top: 7, right: 9, display: 'flex', alignItems: 'center', gap: 4, background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)', padding: '2px 7px', borderRadius: 4 }}>
+                      <div className="live-dot" style={{ width: 4, height: 4, borderRadius: '50%', background: '#dc2626' }} />
+                      <span className="mono" style={{ fontSize: 9, color: '#fff', fontWeight: 600 }}>REC</span>
+                    </div>
+                    {/* Detection HUD */}
+                    <div style={{ position: 'absolute', bottom: 7, left: 7, display: 'flex', gap: 4 }}>
+                      {MOCK_BOXES.map(({ label, conf, color }) => (
+                        <div key={label} className="mono" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', border: `1px solid ${color}44`, padding: '2px 6px', borderRadius: 4, fontSize: 9, color, fontWeight: 700 }}>
+                          {label} {conf}
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: 10, opacity: 0.28 }}>
+                    <svg className="drone-icon" width={48} height={48} viewBox="0 0 60 60" fill="none">
+                      <circle cx={30} cy={30} r={28} stroke="#94a3b8" strokeWidth={1} />
+                      <rect x={22} y={25} width={16} height={11} rx={2} stroke="#94a3b8" strokeWidth={1.5} />
+                      <circle cx={30} cy={30} r={3} fill="#94a3b8" />
+                      <line x1={8}  y1={30} x2={18} y2={30} stroke="#94a3b8" strokeWidth={1} />
+                      <line x1={42} y1={30} x2={52} y2={30} stroke="#94a3b8" strokeWidth={1} />
+                      <circle cx={8}  cy={30} r={3.5} stroke="#94a3b8" strokeWidth={1} />
+                      <circle cx={52} cy={30} r={3.5} stroke="#94a3b8" strokeWidth={1} />
+                      <line x1={22} y1={22} x2={22} y2={25} stroke="#94a3b8" strokeWidth={1} />
+                      <line x1={38} y1={22} x2={38} y2={25} stroke="#94a3b8" strokeWidth={1} />
+                    </svg>
+                    <div style={{ textAlign: 'center' }}>
+                      <div style={{ fontSize: 12, color: '#64748b', fontWeight: 700 }}>Stream offline</div>
+                      <div className="mono" style={{ fontSize: 9, color: '#94a3b8', marginTop: 2 }}>RTMP not connected</div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* ── RTMP config + frame info strip ── */}
+              <div style={{ borderTop: `1px solid ${T.border}`, background: '#fafafa', padding: '7px 12px', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 9, fontWeight: 600, color: T.textMuted, whiteSpace: 'nowrap' }}>RTMP</span>
+                <input
+                  value={rtmpUrl}
+                  onChange={e => setRtmpUrl(e.target.value)}
+                  disabled={streaming}
+                  className="mono"
+                  style={{
+                    flex: 1, fontSize: 9, color: streaming ? T.textFaint : T.textSec,
+                    background: 'transparent', border: 'none', outline: 'none',
+                    padding: 0, cursor: streaming ? 'default' : 'text',
+                  }}
+                />
+                {streaming && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                    <div style={{ width: 1, height: 12, background: T.border }} />
+                    <span className="mono" style={{ fontSize: 9, color: T.textFaint }}>
+                      {currentFrameId}
+                    </span>
+                    <div style={{ width: 1, height: 12, background: T.border }} />
+                    <span style={{ fontSize: 9, color: '#16a34a', fontWeight: 600 }}>
+                      {(frameRate).toFixed(2)} fps
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* ── Current Frame Detections (fills remaining card height) ── */}
+              <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+                <div style={{ padding: '8px 12px 6px', borderBottom: `1px solid ${T.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
+                  <span style={{ ...panelTitle }}>Current Frame Detections</span>
+                  {streaming && (
+                    <span className="mono" style={{ fontSize: 9, color: T.textFaint }}>
+                      {MOCK_BOXES.length} object{MOCK_BOXES.length !== 1 ? 's' : ''} detected
+                    </span>
+                  )}
+                </div>
+
+                {streaming ? (
+                  <div style={{ flex: 1, overflowY: 'auto' }}>
+                    {MOCK_BOXES.map(({ label, conf, color }, i) => {
+                      const confNum = parseFloat(conf) / 100;
+                      const sev = getSev(confNum);
+                      const fullName = DISEASES.find(d => ABBREV[d] === label) ?? label;
+                      return (
+                        <div key={label} style={{
+                          display: 'flex', alignItems: 'center', gap: 10,
+                          padding: '9px 12px',
+                          borderBottom: i < MOCK_BOXES.length - 1 ? `1px solid ${T.border}` : 'none',
+                        }}>
+                          <div style={{
+                            width: 28, height: 28, borderRadius: 6, flexShrink: 0,
+                            background: sev.bg, border: `1px solid ${sev.border}`,
+                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          }}>
+                            <span className="mono" style={{ fontSize: 9, fontWeight: 700, color: sev.text }}>{label}</span>
+                          </div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 11, fontWeight: 600, color: T.text }}>{fullName}</div>
+                            <div className="mono" style={{ fontSize: 9, color: T.textFaint, marginTop: 2 }}>
+                              Bbox detected · Frame {currentFrameId}
+                            </div>
+                          </div>
+                          <span className="mono" style={{
+                            fontSize: 11, fontWeight: 800, color: sev.text, flexShrink: 0,
+                          }}>{conf}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: 0.4 }}>
+                    <div style={{ fontSize: 22, lineHeight: 1 }}>📡</div>
+                    <div style={{ fontSize: 11, color: T.textMuted, fontWeight: 600 }}>No active detections</div>
+                    <div style={{ fontSize: 10, color: T.textFaint }}>Start stream to see live results</div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+          </div>{/* end Col A */}
+
+          {/* ── Col B: Detection Log (full column height) ────────────────── */}
+          <div style={{ ...card, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+            <div style={cardHead}>
+              <div>
+                <div style={panelTitle}>Detection Log</div>
+                <div style={{ fontSize: 10, color: T.textFaint, marginTop: 1 }}>{totalDet} recorded events</div>
+              </div>
+              <div style={{ display: 'flex', gap: 7 }}>
+                <button onClick={exportCSV} style={{
+                  display: 'flex', alignItems: 'center', gap: 4,
+                  fontSize: 11, fontWeight: 700, padding: '5px 12px', borderRadius: 6, cursor: 'pointer',
+                  color: '#1d4ed8', background: 'rgba(37,99,235,0.07)', border: '1px solid rgba(37,99,235,0.2)',
+                }}>
+                  <span style={{ fontSize: 12 }}>↓</span> Export CSV
+                </button>
+                <button onClick={() => alert('Post-flight report generation — FYP2 feature (FastAPI + Supabase required)')} style={{
+                  display: 'flex', alignItems: 'center', gap: 4,
+                  fontSize: 11, fontWeight: 700, padding: '5px 12px', borderRadius: 6, cursor: 'pointer',
+                  color: '#15803d', background: 'rgba(22,163,74,0.07)', border: '1px solid rgba(22,163,74,0.2)',
+                }}>
+                  <span style={{ fontSize: 12 }}>📋</span> Generate Report
+                </button>
+              </div>
+            </div>
+
+            {/* Table — scrolls within panel */}
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr>
+                    {['', 'Time', 'Disease', 'Confidence', 'Coordinates', 'Frame'].map((h, i) => (
+                      <th key={h || `col-${i}`} style={{
+                        textAlign: 'left',
+                        padding: h === '' ? '8px 6px 8px 14px' : '8px 14px',
+                        width: h === '' ? 16 : undefined,
+                        fontSize: 10, color: T.textMuted, fontWeight: 700,
+                        textTransform: 'uppercase', letterSpacing: '0.06em',
+                        borderBottom: `1px solid ${T.border}`,
+                        position: 'sticky', top: 0, background: '#fdfdfd',
+                        whiteSpace: 'nowrap',
+                      }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {detections.map((d, idx) => {
+                    const sev = getSev(d.confidence);
+                    return (
+                      <tr key={d.id} className={newIds.has(d.id) ? 'new-row' : ''}
+                        style={{ background: idx % 2 === 0 ? '#ffffff' : '#fafafa', borderBottom: `1px solid ${T.border}` }}>
+                        <td style={{ padding: '9px 6px 9px 14px', width: 16 }}>
+                          <div style={{ width: 7, height: 7, borderRadius: '50%', background: sev.text, boxShadow: `0 0 0 2px ${sev.bg}` }} />
+                        </td>
+                        <td className="mono" style={{ padding: '9px 14px 9px 0', fontSize: 11, color: T.textMuted, whiteSpace: 'nowrap' }}>
+                          {fmtTime(d.timestamp)}
+                        </td>
+                        <td style={{ padding: '9px 14px', fontSize: 12, fontWeight: 600, color: T.text }}>{d.disease}</td>
+                        <td style={{ padding: '9px 14px' }}>
+                          <span className="mono" style={{
+                            fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 99,
+                            color: sev.text, background: sev.bg, border: `1px solid ${sev.border}`, whiteSpace: 'nowrap',
+                          }}>{(d.confidence * 100).toFixed(1)}%</span>
+                        </td>
+                        <td className="mono" style={{ padding: '9px 14px', fontSize: 11, color: T.textMuted, whiteSpace: 'nowrap' }}>
+                          {fmtCoords(d.lat, d.lng)}
+                        </td>
+                        <td className="mono" style={{ padding: '9px 14px', fontSize: 11, color: T.textFaint }}>{d.frameId}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>{/* end Col B */}
+
+          {/* ── Col C: Map + Telemetry + Disease Classes ─────────────────── */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0, overflowY: 'auto' }}>
+
+            {/* Detection Map */}
+            <div style={{ ...card, flexShrink: 0 }}>
+              <div style={cardHead}>
+                <span style={panelTitle}>Detection Map</span>
+                <div style={{ display: 'flex', gap: 7 }}>
+                  {([['#dc2626','High'],['#d97706','Med'],['#16a34a','Low']] as const).map(([c,l]) => (
+                    <div key={l} style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+                      <div style={{ width: 5, height: 5, borderRadius: '50%', background: c }} />
+                      <span style={{ fontSize: 9, color: T.textSec, fontWeight: 500 }}>{l}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div style={{ padding: 11 }}>
+                <GPSMap detections={detections} key={mapKey} />
+                <div className="mono" style={{ fontSize: 9, color: T.textFaint, marginTop: 5, textAlign: 'center' }}>
+                  {BASE_LAT}°N · {BASE_LNG}°E — GPS placeholder
+                </div>
+              </div>
+            </div>
+
+            {/* Telemetry */}
+            <div style={{ ...card, flexShrink: 0 }}>
+              <div style={cardHead}>
+                <span style={panelTitle}>Telemetry</span>
+                {/* Mission state pills */}
+                <div style={{ display: 'flex', gap: 2, background: '#f3f4f6', borderRadius: 6, padding: 2 }}>
+                  {(['PRE-FLIGHT','IN-FLIGHT','LANDING','COMPLETE'] as MissionState[]).map(s => {
+                    const st     = MS[s];
+                    const active = missionState === s;
+                    return (
+                      <button key={s} onClick={() => setMissionState(s)} style={{
+                        fontSize: 7, fontWeight: 700, padding: '2px 4px', borderRadius: 4, cursor: 'pointer',
+                        letterSpacing: '0.02em', transition: 'all 0.15s',
+                        color: active ? st.color : T.textFaint,
+                        background: active ? T.panel : 'transparent',
+                        border: `1px solid ${active ? st.border : 'transparent'}`,
+                        boxShadow: active ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
+                      }}>{s.replace('-', ' ')}</button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <TelCard label="Battery"  value={Math.floor(battery)}    unit="%" bar={battery} barColor={batteryColor} />
+                  <TelCard label="Altitude" value={altitude.toFixed(1)} unit="m" />
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <TelCard label="Speed"       value={speed.toFixed(1)}        unit="km/h" />
+                  <TelCard label="Flight Time" value={fmtDuration(flightSec)} unit="" />
+                </div>
+                {/* GPS signal */}
+                <div style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                  background: T.pageBg, border: `1px solid ${T.border}`, borderRadius: 6, padding: '6px 9px',
+                }}>
+                  <span style={{ fontSize: 9, fontWeight: 700, color: T.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em' }}>GPS</span>
+                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2 }}>
+                    {[3,5,7,8,10,10,9].map((h, i) => (
+                      <div key={i} style={{ width: 3, height: h * 1.4, background: i < 5 ? '#16a34a' : T.border, borderRadius: '1px 1px 0 0' }} />
+                    ))}
+                    <span style={{ fontSize: 9, color: '#16a34a', marginLeft: 4, fontWeight: 700 }}>Strong</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Disease Classes */}
+            <div style={{ ...card, flexShrink: 0, padding: '11px 13px' }}>
+              <div style={{ ...panelTitle, marginBottom: 9 }}>Disease Classes</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                {DISEASES.map(d => {
+                  const count = diseaseCount[d] ?? 0;
+                  const pct   = totalDet > 0 ? (count / totalDet) * 100 : 0;
+                  const sev   = getSev(pct > 15 ? 0.85 : pct > 8 ? 0.72 : 0.60);
+                  return (
+                    <div key={d} style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                      <span style={{ fontSize: 9, fontWeight: 600, color: T.textSec, width: 38, flexShrink: 0 }}>
+                        {ABBREV[d]}
+                      </span>
+                      <div style={{ flex: 1, height: 5, background: T.border, borderRadius: 99, overflow: 'hidden' }}>
+                        <div style={{
+                          height: '100%', width: `${pct}%`, background: sev.text,
+                          borderRadius: 99, transition: 'width 0.5s ease',
+                        }} />
+                      </div>
+                      <span className="mono" style={{
+                        fontSize: 9, fontWeight: 700, color: count > 0 ? T.text : T.textFaint,
+                        width: 14, textAlign: 'right',
+                      }}>{count}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+          </div>{/* end Col C */}
+        </div>{/* end 3-column grid */}
+      </div>{/* end body */}
+    </div>
+  );
+}
