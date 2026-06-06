@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback } from 'react';
+import jsPDF from 'jspdf';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -66,24 +67,46 @@ function makeDetection(offsetMs = 0): Detection {
 
 function buildInitialDetections(): Detection[] {
   return [
-    { ...makeDetection(0),      disease: 'Bacterial Leaf Blight',    confidence: 0.91 },
-    { ...makeDetection(8000),   disease: 'Blast (Leaf Blast)',        confidence: 0.94 },
-    { ...makeDetection(16000),  disease: 'Brown Spot',                confidence: 0.86 },
-    { ...makeDetection(24000),  disease: 'Hispa',                     confidence: 0.78 },
-    { ...makeDetection(32000),  disease: 'Bacterial Leaf Blight',    confidence: 0.83 },
-    { ...makeDetection(40000),  disease: 'Downy Mildew',              confidence: 0.71 },
-    { ...makeDetection(48000),  disease: 'Tungro',                    confidence: 0.67 },
-    { ...makeDetection(56000),  disease: 'Brown Spot',                confidence: 0.62 },
-    { ...makeDetection(64000),  disease: 'Dead Heart',                confidence: 0.58 },
-    { ...makeDetection(72000),  disease: 'Bacterial Leaf Streak',    confidence: 0.88 },
-    { ...makeDetection(80000),  disease: 'Hispa',                     confidence: 0.75 },
-    { ...makeDetection(88000),  disease: 'Blast (Leaf Blast)',        confidence: 0.82 },
-    { ...makeDetection(96000),  disease: 'Bacterial Panicle Blight', confidence: 0.55 },
-    { ...makeDetection(104000), disease: 'Brown Spot',                confidence: 0.79 },
-    { ...makeDetection(112000), disease: 'Tungro',                    confidence: 0.61 },
-    { ...makeDetection(120000), disease: 'Dead Heart',                confidence: 0.92 },
-    { ...makeDetection(128000), disease: 'Downy Mildew',              confidence: 0.64 },
-    { ...makeDetection(136000), disease: 'Bacterial Leaf Blight',    confidence: 0.89 },
+    { ...makeDetection(0),       disease: 'Bacterial Leaf Blight',    confidence: 0.91 },
+    { ...makeDetection(5500),    disease: 'Blast (Leaf Blast)',        confidence: 0.94 },
+    { ...makeDetection(11000),   disease: 'Brown Spot',                confidence: 0.86 },
+    { ...makeDetection(16500),   disease: 'Hispa',                     confidence: 0.78 },
+    { ...makeDetection(22000),   disease: 'Bacterial Leaf Blight',     confidence: 0.83 },
+    { ...makeDetection(27500),   disease: 'Downy Mildew',              confidence: 0.71 },
+    { ...makeDetection(33000),   disease: 'Tungro',                    confidence: 0.67 },
+    { ...makeDetection(38500),   disease: 'Brown Spot',                confidence: 0.62 },
+    { ...makeDetection(44000),   disease: 'Dead Heart',                confidence: 0.58 },
+    { ...makeDetection(49500),   disease: 'Bacterial Leaf Streak',     confidence: 0.88 },
+    { ...makeDetection(55000),   disease: 'Hispa',                     confidence: 0.75 },
+    { ...makeDetection(60500),   disease: 'Blast (Leaf Blast)',        confidence: 0.82 },
+    { ...makeDetection(66000),   disease: 'Bacterial Panicle Blight',  confidence: 0.55 },
+    { ...makeDetection(71500),   disease: 'Brown Spot',                confidence: 0.79 },
+    { ...makeDetection(77000),   disease: 'Tungro',                    confidence: 0.61 },
+    { ...makeDetection(82500),   disease: 'Dead Heart',                confidence: 0.92 },
+    { ...makeDetection(88000),   disease: 'Downy Mildew',              confidence: 0.64 },
+    { ...makeDetection(93500),   disease: 'Bacterial Leaf Blight',     confidence: 0.89 },
+    { ...makeDetection(99000),   disease: 'Blast (Leaf Blast)',        confidence: 0.77 },
+    { ...makeDetection(104500),  disease: 'Brown Spot',                confidence: 0.53 },
+    { ...makeDetection(110000),  disease: 'Hispa',                     confidence: 0.96 },
+    { ...makeDetection(115500),  disease: 'Bacterial Leaf Streak',     confidence: 0.69 },
+    { ...makeDetection(121000),  disease: 'Tungro',                    confidence: 0.84 },
+    { ...makeDetection(126500),  disease: 'Dead Heart',                confidence: 0.73 },
+    { ...makeDetection(132000),  disease: 'Bacterial Panicle Blight',  confidence: 0.60 },
+    { ...makeDetection(137500),  disease: 'Brown Spot',                confidence: 0.91 },
+    { ...makeDetection(143000),  disease: 'Blast (Leaf Blast)',        confidence: 0.87 },
+    { ...makeDetection(148500),  disease: 'Downy Mildew',              confidence: 0.57 },
+    { ...makeDetection(154000),  disease: 'Bacterial Leaf Blight',     confidence: 0.95 },
+    { ...makeDetection(159500),  disease: 'Hispa',                     confidence: 0.66 },
+    { ...makeDetection(165000),  disease: 'Tungro',                    confidence: 0.80 },
+    { ...makeDetection(170500),  disease: 'Brown Spot',                confidence: 0.74 },
+    { ...makeDetection(176000),  disease: 'Dead Heart',                confidence: 0.54 },
+    { ...makeDetection(181500),  disease: 'Bacterial Leaf Streak',     confidence: 0.93 },
+    { ...makeDetection(187000),  disease: 'Blast (Leaf Blast)',        confidence: 0.68 },
+    { ...makeDetection(192500),  disease: 'Bacterial Panicle Blight',  confidence: 0.85 },
+    { ...makeDetection(198000),  disease: 'Downy Mildew',              confidence: 0.76 },
+    { ...makeDetection(203500),  disease: 'Hispa',                     confidence: 0.59 },
+    { ...makeDetection(209000),  disease: 'Bacterial Leaf Blight',     confidence: 0.90 },
+    { ...makeDetection(214500),  disease: 'Brown Spot',                confidence: 0.81 },
   ];
 }
 
@@ -225,7 +248,7 @@ export default function Dashboard() {
   const [currentFrameId, setCurrentFrameId] = useState('F0000');
   const [frameRate, setFrameRate]       = useState(0.2); // frames/sec
 
-  useEffect(() => { setDetections(buildInitialDetections()); }, []);
+  useLayoutEffect(() => { setDetections(buildInitialDetections()); }, []);
 
   useEffect(() => {
     if (missionState !== 'IN-FLIGHT') return;
@@ -267,14 +290,14 @@ export default function Dashboard() {
   }, [streaming]);
 
   const exportCSV = useCallback(() => {
-    const rows = ['Timestamp,Disease Class,Confidence (%),Latitude,Longitude,Frame ID'];
+    const rows = ['ID,Timestamp,Disease Class,Confidence (%),Latitude,Longitude,Frame ID'];
     detections.forEach(d => {
-      rows.push(`${d.timestamp},"${d.disease}",${(d.confidence * 100).toFixed(1)},${d.lat.toFixed(6)},${d.lng.toFixed(6)},${d.frameId}`);
+      rows.push(`${d.id},${d.timestamp},"${d.disease}",${(d.confidence * 100).toFixed(1)},${d.lat.toFixed(6)},${d.lng.toFixed(6)},${d.frameId}`);
     });
     const blob = new Blob([rows.join('\n')], { type: 'text/csv' });
     const url  = URL.createObjectURL(blob);
     const a    = document.createElement('a');
-    a.href = url; a.download = 'detections.csv'; a.click();
+    a.href = url; a.download = `detections_${new Date().toISOString().slice(0,10)}.csv`; a.click();
     URL.revokeObjectURL(url);
   }, [detections]);
 
@@ -287,6 +310,111 @@ export default function Dashboard() {
   const topDisease      = Object.entries(diseaseCount).sort((a, b) => b[1] - a[1])[0];
   const framesProcessed = totalDet * 3 + 142;
   const batteryColor    = battery > 50 ? '#16a34a' : battery > 25 ? '#d97706' : '#dc2626';
+
+  const exportPDF = useCallback(() => {
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const pageW = 210;
+    const margin = 14;
+    const colW = pageW - margin * 2;
+
+    doc.setFillColor(22, 163, 74);
+    doc.rect(0, 0, pageW, 22, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(13);
+    doc.setFont('helvetica', 'bold');
+    doc.text('Paddy Disease Monitoring System', margin, 10);
+    doc.setFontSize(8);
+    doc.setFont('helvetica', 'normal');
+    doc.text('Post-Flight Detection Report  ·  Urban Rooftop Drone Survey', margin, 17);
+    doc.text(`Generated: ${new Date().toLocaleString('en-MY')}`, pageW - margin, 17, { align: 'right' });
+
+    const cards = [
+      { label: 'Total Detections', value: String(totalDet) },
+      { label: 'Avg Confidence',   value: totalDet > 0 ? `${(avgConf * 100).toFixed(1)}%` : '--' },
+      { label: 'Most Detected',    value: topDisease ? ABBREV[topDisease[0] as DiseaseClass] : '--' },
+      { label: 'Flight Time',      value: fmtDuration(flightSec) },
+    ];
+    const cardW = colW / cards.length;
+    cards.forEach((c, i) => {
+      const cx = margin + i * cardW;
+      doc.setFillColor(241, 245, 249);
+      doc.roundedRect(cx, 26, cardW - 2, 18, 2, 2, 'F');
+      doc.setTextColor(17, 24, 39);
+      doc.setFontSize(14);
+      doc.setFont('helvetica', 'bold');
+      doc.text(c.value, cx + (cardW - 2) / 2, 36, { align: 'center' });
+      doc.setFontSize(7);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(107, 114, 128);
+      doc.text(c.label.toUpperCase(), cx + (cardW - 2) / 2, 41, { align: 'center' });
+    });
+
+    let y = 52;
+    doc.setTextColor(17, 24, 39);
+    doc.setFontSize(9);
+    doc.setFont('helvetica', 'bold');
+    doc.text('DETECTION LOG', margin, y);
+    doc.setDrawColor(229, 231, 235);
+    doc.line(margin, y + 1.5, pageW - margin, y + 1.5);
+    y += 6;
+
+    const cols = [
+      { label: 'ID',        x: margin,       },
+      { label: 'TIME',      x: margin + 18,  },
+      { label: 'DISEASE',   x: margin + 38,  },
+      { label: 'CONF',      x: margin + 102, },
+      { label: 'LATITUDE',  x: margin + 120, },
+      { label: 'LONGITUDE', x: margin + 146, },
+      { label: 'FRAME',     x: margin + 172, },
+    ];
+    doc.setFillColor(249, 250, 251);
+    doc.rect(margin, y, colW, 6, 'F');
+    doc.setFontSize(7);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(107, 114, 128);
+    cols.forEach(col => doc.text(col.label, col.x + 1, y + 4));
+    y += 6;
+
+    doc.setFont('helvetica', 'normal');
+    const rowH = 5.5;
+    detections.forEach((d, idx) => {
+      if (y + rowH > 280) { doc.addPage(); y = 14; }
+      doc.setFillColor(idx % 2 === 0 ? 255 : 250, idx % 2 === 0 ? 255 : 250, idx % 2 === 0 ? 255 : 250);
+      doc.rect(margin, y, colW, rowH, 'F');
+      const conf = d.confidence;
+      const sevColor: [number, number, number] =
+        conf >= 0.8 ? [220, 38, 38] : conf >= 0.65 ? [217, 119, 6] : [22, 163, 74];
+      doc.setFontSize(6.5);
+      doc.setTextColor(107, 114, 128);
+      doc.text(d.id,               cols[0].x + 1, y + 3.8);
+      doc.text(fmtTime(d.timestamp), cols[1].x + 1, y + 3.8);
+      doc.setTextColor(17, 24, 39);
+      doc.text(d.disease,          cols[2].x + 1, y + 3.8);
+      doc.setTextColor(...sevColor);
+      doc.setFont('helvetica', 'bold');
+      doc.text(`${(conf * 100).toFixed(1)}%`, cols[3].x + 1, y + 3.8);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(107, 114, 128);
+      doc.text(d.lat.toFixed(5),   cols[4].x + 1, y + 3.8);
+      doc.text(d.lng.toFixed(5),   cols[5].x + 1, y + 3.8);
+      doc.text(d.frameId,          cols[6].x + 1, y + 3.8);
+      doc.setDrawColor(229, 231, 235);
+      doc.line(margin, y + rowH, pageW - margin, y + rowH);
+      y += rowH;
+    });
+
+    const totalPages = doc.getNumberOfPages();
+    for (let p = 1; p <= totalPages; p++) {
+      doc.setPage(p);
+      doc.setFontSize(7);
+      doc.setTextColor(156, 163, 175);
+      doc.setFont('helvetica', 'normal');
+      doc.text('Urban Rooftop Paddy Disease Detection — FYP, Universiti Malaya', margin, 292);
+      doc.text(`Page ${p} of ${totalPages}`, pageW - margin, 292, { align: 'right' });
+    }
+
+    doc.save(`detection_report_${new Date().toISOString().slice(0,10)}.pdf`);
+  }, [detections, totalDet, avgConf, topDisease, flightSec]);
 
   const MS: Record<MissionState, { color: string; bg: string; border: string }> = {
     'PRE-FLIGHT': { color: '#4b5563', bg: '#f3f4f6',              border: '#d1d5db' },
@@ -598,12 +726,12 @@ export default function Dashboard() {
                 }}>
                   <span style={{ fontSize: 12 }}>↓</span> Export CSV
                 </button>
-                <button onClick={() => alert('Post-flight report generation — FYP2 feature (FastAPI + Supabase required)')} style={{
+                <button onClick={exportPDF} style={{
                   display: 'flex', alignItems: 'center', gap: 4,
                   fontSize: 11, fontWeight: 700, padding: '5px 12px', borderRadius: 6, cursor: 'pointer',
                   color: '#15803d', background: 'rgba(22,163,74,0.07)', border: '1px solid rgba(22,163,74,0.2)',
                 }}>
-                  <span style={{ fontSize: 12 }}>📋</span> Generate Report
+                  <span style={{ fontSize: 12 }}>📋</span> Generate PDF
                 </button>
               </div>
             </div>
