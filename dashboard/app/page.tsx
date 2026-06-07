@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useLayoutEffect, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import jsPDF from 'jspdf';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -46,6 +46,20 @@ const ABBREV: Record<DiseaseClass, string> = {
 
 const BASE_LAT = 3.1209;
 const BASE_LNG = 101.6559;
+
+const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL ?? 'http://localhost:8000';
+const WS_URL      = BACKEND_URL.replace(/^http/, 'ws') + '/ws';
+
+// Maps backend hyphenated class names → dashboard display names (omits 'normal')
+const DISEASE_MAP: Partial<Record<string, DiseaseClass>> = {
+  'bacterial-leaf-blight':  'Bacterial Leaf Blight',
+  'bacterial-leaf-streak':  'Bacterial Leaf Streak',
+  'blast':                  'Blast (Leaf Blast)',
+  'brown-spot':             'Brown Spot',
+  'dead-heart':             'Dead Heart',
+  'downy-mildew':           'Downy Mildew',
+  'tungro':                 'Tungro',
+};
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -234,6 +248,8 @@ const MOCK_BOXES = [
 // ─── Dashboard ────────────────────────────────────────────────────────────────
 
 export default function Dashboard() {
+  const wsRef = useRef<WebSocket | null>(null);
+
   const [streaming, setStreaming]       = useState(false);
   const [streamState, setStreamState]   = useState<StreamState>('Disconnected');
   const [missionState, setMissionState] = useState<MissionState>('IN-FLIGHT');
@@ -270,24 +286,84 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (!streaming) return;
-    const t = setInterval(() => {
-      const d = makeDetection(0);
-      setDetections(prev => [d, ...prev]);
-      setNewIds(prev => new Set(prev).add(d.id));
-      setTimeout(() => setNewIds(prev => { const n = new Set(prev); n.delete(d.id); return n; }), 1200);
-    }, 5500);
-    return () => clearInterval(t);
+
+    let mockInterval: ReturnType<typeof setInterval> | null = null;
+
+    const addDetections = (incoming: Detection[]) => {
+      if (incoming.length === 0) return;
+      setDetections(prev => [...incoming, ...prev]);
+      setNewIds(prev => {
+        const n = new Set(prev);
+        incoming.forEach(d => n.add(d.id));
+        return n;
+      });
+      incoming.forEach(d =>
+        setTimeout(() => setNewIds(prev => { const n = new Set(prev); n.delete(d.id); return n; }), 1200)
+      );
+    };
+
+    const startMockFallback = () => {
+      mockInterval = setInterval(() => addDetections([makeDetection(0)]), 5500);
+    };
+
+    const ws = new WebSocket(WS_URL);
+    wsRef.current = ws;
+
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data as string);
+        if (msg.type !== 'detections') return;
+        const mapped: Detection[] = (msg.data as Array<{
+          frame_id: string; timestamp: string; disease: string;
+          confidence: number; lat: number; lng: number;
+        }>).flatMap((e) => {
+          const disease = DISEASE_MAP[e.disease];
+          if (!disease) return [];
+          return [{
+            id:         `DET-${String(++counter).padStart(4, '0')}`,
+            timestamp:  e.timestamp,
+            disease,
+            confidence: e.confidence,
+            lat:        e.lat,
+            lng:        e.lng,
+            frameId:    e.frame_id,
+          }];
+        });
+        addDetections(mapped);
+      } catch { /* ignore malformed messages */ }
+    };
+
+    // Backend unreachable — fall back to mock interval silently
+    ws.onerror = () => { ws.close(); startMockFallback(); };
+
+    return () => {
+      ws.close();
+      wsRef.current = null;
+      if (mockInterval) clearInterval(mockInterval);
+    };
   }, [streaming]);
 
   const handleStreamToggle = useCallback(() => {
     if (streaming) {
+      fetch(`${BACKEND_URL}/stream/stop`, { method: 'POST' }).catch(() => {});
+      wsRef.current?.close();
       setStreaming(false);
       setStreamState('Disconnected');
     } else {
       setStreamState('Connecting');
-      setTimeout(() => { setStreaming(true); setStreamState('Connected'); }, 1800);
+      fetch(`${BACKEND_URL}/stream/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rtmp_url: rtmpUrl }),
+      })
+        .then(() => { setStreaming(true); setStreamState('Connected'); })
+        .catch(() => {
+          // Backend unreachable — still start UI in mock mode
+          setStreaming(true);
+          setStreamState('Connected');
+        });
     }
-  }, [streaming]);
+  }, [streaming, rtmpUrl]);
 
   const exportCSV = useCallback(() => {
     const rows = ['ID,Timestamp,Disease Class,Confidence (%),Latitude,Longitude,Frame ID'];
@@ -669,7 +745,7 @@ export default function Dashboard() {
 
                 {streaming ? (
                   <div style={{ flex: 1, overflowY: 'auto' }}>
-                    {MOCK_BOXES.map(({ label, conf, color }, i) => {
+                    {MOCK_BOXES.map(({ label, conf }, i) => {
                       const confNum = parseFloat(conf) / 100;
                       const sev = getSev(confNum);
                       const fullName = DISEASES.find(d => ABBREV[d] === label) ?? label;

@@ -1,0 +1,41 @@
+# ── Python ────────────────────────────────────────────────────────────────────
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+
+# ── Environment files ─────────────────────────────────────────────────────────
+.env
+# .env.example is intentionally committed (no secrets)
+
+# ── Model weights (too large for git — store in Google Drive / RunPod) ────────
+*.pt
+*.pth
+*.onnx
+*.engine
+
+# ── Training / inference outputs ──────────────────────────────────────────────
+*.zip
+runs/
+training/runs/
+inference/output/
+inference/test_images/
+
+# ── Next.js (dashboard already has its own .gitignore, this is a safety net) ──
+dashboard/node_modules/
+dashboard/.next/
+dashboard/out/
+dashboard/.env.local
+
+# ── OS / editor ───────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
