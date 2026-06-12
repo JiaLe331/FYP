@@ -25,6 +25,8 @@
 
 body {
   background-color: var(--page-bg);
+  background-image: radial-gradient(circle, #cbd5e1 1px, transparent 1px);
+  background-size: 22px 22px;
   color: var(--text);
   font-family: 'Rajdhani', sans-serif;
   min-height: 100vh;
@@ -59,7 +61,10 @@ body {
   100% { background-position: 0 400px; }
 }
 
+@keyframes spin { to { transform: rotate(360deg); } }
+
 .live-dot  { animation: live-pulse      1.6s ease-in-out infinite; }
+.spinner   { animation: spin            0.7s linear    infinite; }
 .new-row   { animation: fade-slide-down 0.35s ease-out; }
 .connecting { animation: blink-connect  0.85s ease-in-out infinite; }
 .drone-icon { animation: drone-float    3s ease-in-out infinite; }
@@ -74,6 +79,10 @@ body {
   );
   animation: scan-move 7s linear infinite;
 }
+
+/* ── Table row hover ─────────────────────────────────────────────────────── */
+
+tbody tr:hover { background: #f0f9ff !important; }
 
 /* ── Scrollbar ───────────────────────────────────────────────────────────── */
 

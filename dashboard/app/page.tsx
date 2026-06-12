@@ -8,12 +8,10 @@ import jsPDF from 'jspdf';
 type DiseaseClass =
   | 'Bacterial Leaf Blight'
   | 'Bacterial Leaf Streak'
-  | 'Bacterial Panicle Blight'
   | 'Blast (Leaf Blast)'
   | 'Brown Spot'
   | 'Dead Heart'
   | 'Downy Mildew'
-  | 'Hispa'
   | 'Tungro';
 
 interface Detection {
@@ -26,21 +24,24 @@ interface Detection {
   frameId: string;
 }
 
-type MissionState = 'PRE-FLIGHT' | 'IN-FLIGHT' | 'LANDING' | 'COMPLETE';
+interface BBox {
+  x1: number; y1: number; x2: number; y2: number;
+  label: string; conf: string; color: string;
+}
+
 type StreamState  = 'Connected' | 'Disconnected' | 'Connecting';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const DISEASES: DiseaseClass[] = [
-  'Bacterial Leaf Blight', 'Bacterial Leaf Streak', 'Bacterial Panicle Blight',
-  'Blast (Leaf Blast)', 'Brown Spot', 'Dead Heart', 'Downy Mildew', 'Hispa', 'Tungro',
+  'Bacterial Leaf Blight', 'Bacterial Leaf Streak',
+  'Blast (Leaf Blast)', 'Brown Spot', 'Dead Heart', 'Downy Mildew', 'Tungro',
 ];
 
 const ABBREV: Record<DiseaseClass, string> = {
-  'Bacterial Leaf Blight': 'BLB',    'Bacterial Leaf Streak': 'BLS',
-  'Bacterial Panicle Blight': 'BPB', 'Blast (Leaf Blast)': 'BLAST',
-  'Brown Spot': 'BS',                'Dead Heart': 'DH',
-  'Downy Mildew': 'DM',              'Hispa': 'HISPA',
+  'Bacterial Leaf Blight': 'BLB',  'Bacterial Leaf Streak': 'BLS',
+  'Blast (Leaf Blast)': 'BLAST',   'Brown Spot': 'BS',
+  'Dead Heart': 'DH',              'Downy Mildew': 'DM',
   'Tungro': 'TUN',
 };
 
@@ -81,46 +82,46 @@ function makeDetection(offsetMs = 0): Detection {
 
 function buildInitialDetections(): Detection[] {
   return [
-    { ...makeDetection(0),       disease: 'Bacterial Leaf Blight',    confidence: 0.91 },
-    { ...makeDetection(5500),    disease: 'Blast (Leaf Blast)',        confidence: 0.94 },
-    { ...makeDetection(11000),   disease: 'Brown Spot',                confidence: 0.86 },
-    { ...makeDetection(16500),   disease: 'Hispa',                     confidence: 0.78 },
-    { ...makeDetection(22000),   disease: 'Bacterial Leaf Blight',     confidence: 0.83 },
-    { ...makeDetection(27500),   disease: 'Downy Mildew',              confidence: 0.71 },
-    { ...makeDetection(33000),   disease: 'Tungro',                    confidence: 0.67 },
-    { ...makeDetection(38500),   disease: 'Brown Spot',                confidence: 0.62 },
-    { ...makeDetection(44000),   disease: 'Dead Heart',                confidence: 0.58 },
-    { ...makeDetection(49500),   disease: 'Bacterial Leaf Streak',     confidence: 0.88 },
-    { ...makeDetection(55000),   disease: 'Hispa',                     confidence: 0.75 },
-    { ...makeDetection(60500),   disease: 'Blast (Leaf Blast)',        confidence: 0.82 },
-    { ...makeDetection(66000),   disease: 'Bacterial Panicle Blight',  confidence: 0.55 },
-    { ...makeDetection(71500),   disease: 'Brown Spot',                confidence: 0.79 },
-    { ...makeDetection(77000),   disease: 'Tungro',                    confidence: 0.61 },
-    { ...makeDetection(82500),   disease: 'Dead Heart',                confidence: 0.92 },
-    { ...makeDetection(88000),   disease: 'Downy Mildew',              confidence: 0.64 },
-    { ...makeDetection(93500),   disease: 'Bacterial Leaf Blight',     confidence: 0.89 },
-    { ...makeDetection(99000),   disease: 'Blast (Leaf Blast)',        confidence: 0.77 },
-    { ...makeDetection(104500),  disease: 'Brown Spot',                confidence: 0.53 },
-    { ...makeDetection(110000),  disease: 'Hispa',                     confidence: 0.96 },
-    { ...makeDetection(115500),  disease: 'Bacterial Leaf Streak',     confidence: 0.69 },
-    { ...makeDetection(121000),  disease: 'Tungro',                    confidence: 0.84 },
-    { ...makeDetection(126500),  disease: 'Dead Heart',                confidence: 0.73 },
-    { ...makeDetection(132000),  disease: 'Bacterial Panicle Blight',  confidence: 0.60 },
-    { ...makeDetection(137500),  disease: 'Brown Spot',                confidence: 0.91 },
-    { ...makeDetection(143000),  disease: 'Blast (Leaf Blast)',        confidence: 0.87 },
-    { ...makeDetection(148500),  disease: 'Downy Mildew',              confidence: 0.57 },
-    { ...makeDetection(154000),  disease: 'Bacterial Leaf Blight',     confidence: 0.95 },
-    { ...makeDetection(159500),  disease: 'Hispa',                     confidence: 0.66 },
-    { ...makeDetection(165000),  disease: 'Tungro',                    confidence: 0.80 },
-    { ...makeDetection(170500),  disease: 'Brown Spot',                confidence: 0.74 },
-    { ...makeDetection(176000),  disease: 'Dead Heart',                confidence: 0.54 },
-    { ...makeDetection(181500),  disease: 'Bacterial Leaf Streak',     confidence: 0.93 },
-    { ...makeDetection(187000),  disease: 'Blast (Leaf Blast)',        confidence: 0.68 },
-    { ...makeDetection(192500),  disease: 'Bacterial Panicle Blight',  confidence: 0.85 },
-    { ...makeDetection(198000),  disease: 'Downy Mildew',              confidence: 0.76 },
-    { ...makeDetection(203500),  disease: 'Hispa',                     confidence: 0.59 },
-    { ...makeDetection(209000),  disease: 'Bacterial Leaf Blight',     confidence: 0.90 },
-    { ...makeDetection(214500),  disease: 'Brown Spot',                confidence: 0.81 },
+    { ...makeDetection(0),       disease: 'Bacterial Leaf Blight',  confidence: 0.91 },
+    { ...makeDetection(5500),    disease: 'Blast (Leaf Blast)',      confidence: 0.94 },
+    { ...makeDetection(11000),   disease: 'Brown Spot',              confidence: 0.86 },
+    { ...makeDetection(16500),   disease: 'Tungro',                  confidence: 0.78 },
+    { ...makeDetection(22000),   disease: 'Bacterial Leaf Blight',   confidence: 0.83 },
+    { ...makeDetection(27500),   disease: 'Downy Mildew',            confidence: 0.71 },
+    { ...makeDetection(33000),   disease: 'Tungro',                  confidence: 0.67 },
+    { ...makeDetection(38500),   disease: 'Brown Spot',              confidence: 0.62 },
+    { ...makeDetection(44000),   disease: 'Dead Heart',              confidence: 0.58 },
+    { ...makeDetection(49500),   disease: 'Bacterial Leaf Streak',   confidence: 0.88 },
+    { ...makeDetection(55000),   disease: 'Downy Mildew',            confidence: 0.75 },
+    { ...makeDetection(60500),   disease: 'Blast (Leaf Blast)',      confidence: 0.82 },
+    { ...makeDetection(66000),   disease: 'Blast (Leaf Blast)',      confidence: 0.55 },
+    { ...makeDetection(71500),   disease: 'Brown Spot',              confidence: 0.79 },
+    { ...makeDetection(77000),   disease: 'Tungro',                  confidence: 0.61 },
+    { ...makeDetection(82500),   disease: 'Dead Heart',              confidence: 0.92 },
+    { ...makeDetection(88000),   disease: 'Downy Mildew',            confidence: 0.64 },
+    { ...makeDetection(93500),   disease: 'Bacterial Leaf Blight',   confidence: 0.89 },
+    { ...makeDetection(99000),   disease: 'Blast (Leaf Blast)',      confidence: 0.77 },
+    { ...makeDetection(104500),  disease: 'Brown Spot',              confidence: 0.53 },
+    { ...makeDetection(110000),  disease: 'Bacterial Leaf Blight',   confidence: 0.96 },
+    { ...makeDetection(115500),  disease: 'Bacterial Leaf Streak',   confidence: 0.69 },
+    { ...makeDetection(121000),  disease: 'Tungro',                  confidence: 0.84 },
+    { ...makeDetection(126500),  disease: 'Dead Heart',              confidence: 0.73 },
+    { ...makeDetection(132000),  disease: 'Dead Heart',              confidence: 0.60 },
+    { ...makeDetection(137500),  disease: 'Brown Spot',              confidence: 0.91 },
+    { ...makeDetection(143000),  disease: 'Blast (Leaf Blast)',      confidence: 0.87 },
+    { ...makeDetection(148500),  disease: 'Downy Mildew',            confidence: 0.57 },
+    { ...makeDetection(154000),  disease: 'Bacterial Leaf Blight',   confidence: 0.95 },
+    { ...makeDetection(159500),  disease: 'Tungro',                  confidence: 0.66 },
+    { ...makeDetection(165000),  disease: 'Tungro',                  confidence: 0.80 },
+    { ...makeDetection(170500),  disease: 'Brown Spot',              confidence: 0.74 },
+    { ...makeDetection(176000),  disease: 'Dead Heart',              confidence: 0.54 },
+    { ...makeDetection(181500),  disease: 'Bacterial Leaf Streak',   confidence: 0.93 },
+    { ...makeDetection(187000),  disease: 'Blast (Leaf Blast)',      confidence: 0.68 },
+    { ...makeDetection(192500),  disease: 'Bacterial Leaf Streak',   confidence: 0.85 },
+    { ...makeDetection(198000),  disease: 'Downy Mildew',            confidence: 0.76 },
+    { ...makeDetection(203500),  disease: 'Brown Spot',              confidence: 0.59 },
+    { ...makeDetection(209000),  disease: 'Bacterial Leaf Blight',   confidence: 0.90 },
+    { ...makeDetection(214500),  disease: 'Brown Spot',              confidence: 0.81 },
   ];
 }
 
@@ -248,36 +249,34 @@ const MOCK_BOXES = [
 // ─── Dashboard ────────────────────────────────────────────────────────────────
 
 export default function Dashboard() {
-  const wsRef = useRef<WebSocket | null>(null);
+  const wsRef      = useRef<WebSocket | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [streaming, setStreaming]       = useState(false);
   const [streamState, setStreamState]   = useState<StreamState>('Disconnected');
-  const [missionState, setMissionState] = useState<MissionState>('IN-FLIGHT');
   const [detections, setDetections]     = useState<Detection[]>([]);
   const [newIds, setNewIds]             = useState<Set<string>>(new Set());
   const [flightSec, setFlightSec]       = useState(847);
-  const [battery, setBattery]           = useState(68);
-  const [altitude, setAltitude]         = useState(12.4);
-  const [speed, setSpeed]               = useState(3.2);
   const [mapKey, setMapKey]             = useState(0);
   const [rtmpUrl, setRtmpUrl]           = useState('rtmp://192.168.1.42:1935/live');
   const [currentFrameId, setCurrentFrameId] = useState('F0000');
   const [frameRate, setFrameRate]       = useState(0.2); // frames/sec
 
+  const [uploadedImage, setUploadedImage]         = useState<string | null>(null);
+  const [uploadedImageSize, setUploadedImageSize] = useState<{ w: number; h: number }>({ w: 640, h: 640 });
+  const [imageBboxes, setImageBboxes]             = useState<BBox[]>([]);
+  const [isAnalyzing, setIsAnalyzing]             = useState(false);
+
   useLayoutEffect(() => { setDetections(buildInitialDetections()); }, []);
 
   useEffect(() => {
-    if (missionState !== 'IN-FLIGHT') return;
     const t = setInterval(() => setFlightSec(s => s + 1), 1000);
     return () => clearInterval(t);
-  }, [missionState]);
+  }, []);
 
   useEffect(() => {
     const t = setInterval(() => {
-      setAltitude(a => +Math.max(0, a + rand(-0.3, 0.3)).toFixed(1));
-      setSpeed(s   => +Math.max(0, s + rand(-0.5, 0.5)).toFixed(1));
-      setBattery(b => Math.max(0, b - 0.015));
-      setMapKey(k  => k + 1);
+      setMapKey(k => k + 1);
       setCurrentFrameId(`F${String(Math.floor(rand(1000, 9999))).padStart(4, '0')}`);
       setFrameRate(+(rand(0.18, 0.25)).toFixed(2));
     }, 2000);
@@ -365,6 +364,86 @@ export default function Dashboard() {
     }
   }, [streaming, rtmpUrl]);
 
+  const handleImageAnalyze = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+
+    const objectUrl = URL.createObjectURL(file);
+
+    // Resolve natural image dimensions before display
+    const tmpImg = new window.Image();
+    tmpImg.src = objectUrl;
+    await new Promise<void>(resolve => { tmpImg.onload = () => resolve(); tmpImg.onerror = () => resolve(); });
+    setUploadedImageSize({ w: tmpImg.naturalWidth || 640, h: tmpImg.naturalHeight || 640 });
+
+    setUploadedImage(objectUrl);
+    setImageBboxes([]);
+    setIsAnalyzing(true);
+
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await fetch(`${BACKEND_URL}/detect`, { method: 'POST', body: formData });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json() as {
+        detections: Array<{
+          frame_id: string; timestamp: string; disease: string;
+          confidence: number; bbox: { x1: number; y1: number; x2: number; y2: number };
+          lat: number; lng: number;
+        }>;
+        annotated_image?: string;
+      };
+
+      // Replace raw upload with model-annotated image (YOLO's own rendering)
+      if (data.annotated_image) {
+        URL.revokeObjectURL(objectUrl);
+        setUploadedImage(`data:image/jpeg;base64,${data.annotated_image}`);
+      }
+
+      const boxes: BBox[] = data.detections.map(d => {
+        const displayDisease = DISEASE_MAP[d.disease];
+        const label = displayDisease ? ABBREV[displayDisease] : d.disease.slice(0, 6).toUpperCase();
+        const sev = getSev(d.confidence);
+        return { x1: d.bbox.x1, y1: d.bbox.y1, x2: d.bbox.x2, y2: d.bbox.y2, label, conf: `${Math.round(d.confidence * 100)}%`, color: sev.text };
+      });
+      setImageBboxes(boxes);
+
+      // Add to detection log only when not streaming (WebSocket handles it when streaming)
+      if (!streaming) {
+        const mapped: Detection[] = data.detections.flatMap(e => {
+          const disease = DISEASE_MAP[e.disease];
+          if (!disease) return [];
+          return [{
+            id:         `DET-${String(++counter).padStart(4, '0')}`,
+            timestamp:  e.timestamp,
+            disease,
+            confidence: e.confidence,
+            lat:        e.lat,
+            lng:        e.lng,
+            frameId:    e.frame_id,
+          }];
+        });
+        if (mapped.length > 0) {
+          setDetections(prev => [...mapped, ...prev]);
+          setNewIds(prev => { const n = new Set(prev); mapped.forEach(d => n.add(d.id)); return n; });
+          mapped.forEach(d =>
+            setTimeout(() => setNewIds(prev => { const n = new Set(prev); n.delete(d.id); return n; }), 1200)
+          );
+        }
+      }
+    } catch {
+      // Backend unreachable — image displayed without boxes
+    } finally {
+      setIsAnalyzing(false);
+    }
+  }, [streaming]);
+
+  const handleClearLog = useCallback(() => {
+    setDetections([]);
+    setNewIds(new Set());
+  }, []);
+
   const exportCSV = useCallback(() => {
     const rows = ['ID,Timestamp,Disease Class,Confidence (%),Latitude,Longitude,Frame ID'];
     detections.forEach(d => {
@@ -385,7 +464,6 @@ export default function Dashboard() {
   }, {});
   const topDisease      = Object.entries(diseaseCount).sort((a, b) => b[1] - a[1])[0];
   const framesProcessed = totalDet * 3 + 142;
-  const batteryColor    = battery > 50 ? '#16a34a' : battery > 25 ? '#d97706' : '#dc2626';
 
   const exportPDF = useCallback(() => {
     const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -492,13 +570,6 @@ export default function Dashboard() {
     doc.save(`detection_report_${new Date().toISOString().slice(0,10)}.pdf`);
   }, [detections, totalDet, avgConf, topDisease, flightSec]);
 
-  const MS: Record<MissionState, { color: string; bg: string; border: string }> = {
-    'PRE-FLIGHT': { color: '#4b5563', bg: '#f3f4f6',              border: '#d1d5db' },
-    'IN-FLIGHT':  { color: '#15803d', bg: 'rgba(22,163,74,0.1)', border: 'rgba(22,163,74,0.25)' },
-    'LANDING':    { color: '#b45309', bg: 'rgba(217,119,6,0.1)', border: 'rgba(217,119,6,0.25)' },
-    'COMPLETE':   { color: '#1d4ed8', bg: 'rgba(37,99,235,0.1)', border: 'rgba(37,99,235,0.25)' },
-  };
-  const ms = MS[missionState];
   const streamColor = streamState === 'Connected' ? '#15803d' : streamState === 'Connecting' ? '#b45309' : T.textFaint;
 
   // ── Render ──────────────────────────────────────────────────────────────────
@@ -525,25 +596,11 @@ export default function Dashboard() {
             </div>
           </div>
 
-          <div style={{ width: 1, height: 24, background: T.border, margin: '0 2px' }} />
-
-          {/* Mission badge */}
-          <div style={{
-            display: 'flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 99,
-            background: ms.bg, border: `1px solid ${ms.border}`,
-            fontSize: 10, fontWeight: 700, color: ms.color, letterSpacing: '0.04em',
-          }}>
-            {missionState === 'IN-FLIGHT' && (
-              <span className="live-dot" style={{ width: 5, height: 5, borderRadius: '50%', background: '#dc2626', display: 'inline-block', flexShrink: 0 }} />
-            )}
-            {missionState.replace('-', ' ')}
-          </div>
-
           <div style={{ flex: 1 }} />
 
           {/* Session timer */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <div style={{ width: 5, height: 5, borderRadius: '50%', background: missionState === 'IN-FLIGHT' ? '#16a34a' : T.textFaint }} />
+            <div style={{ width: 5, height: 5, borderRadius: '50%', background: '#16a34a' }} />
             <div>
               <div style={{ fontSize: 9, color: T.textFaint, fontWeight: 500, lineHeight: 1 }}>SESSION</div>
               <div className="mono" style={{ fontSize: 13, fontWeight: 700, color: T.text, lineHeight: 1.1 }}>{fmtDuration(flightSec)}</div>
@@ -585,14 +642,14 @@ export default function Dashboard() {
               borderLeft: `3px solid ${accent}`,
               borderRadius: 10,
             }}>
-              <div style={{ fontSize: 26, fontWeight: 800, color: T.text, letterSpacing: '-0.02em', lineHeight: 1, flexShrink: 0 }}>
+              <div style={{ fontSize: 30, fontWeight: 800, color: T.text, letterSpacing: '-0.03em', lineHeight: 1, flexShrink: 0 }}>
                 {value}
               </div>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 10, fontWeight: 700, color: T.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', lineHeight: 1 }}>
+                <div style={{ fontSize: 10, fontWeight: 700, color: T.textMuted, textTransform: 'uppercase', letterSpacing: '0.07em', lineHeight: 1 }}>
                   {label}
                 </div>
-                <div style={{ fontSize: 10, color: T.textFaint, marginTop: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div style={{ fontSize: 10, color: T.textFaint, marginTop: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {sub}
                 </div>
               </div>
@@ -600,22 +657,22 @@ export default function Dashboard() {
           ))}
         </div>
 
-        {/* ── 3-column main grid ─────────────────────────────────────────
-              Col A (560px): Feed (fills height, 16:9 video at top)
-              Col B (1fr):   Detection Log (full height)
-              Col C (280px): Map  +  Telemetry  +  Disease Classes
+        {/* ── 3-column grid ──────────────────────────────────────────────
+              Col A (540px): Feed + Current Detections (full height)
+              Col B (1fr):   Detection Log
+              Col C (300px): Map + Telemetry + Disease Classes
         ──────────────────────────────────────────────────────────────── */}
         <div style={{
           flex: 1, minHeight: 0,
           display: 'grid',
-          gridTemplateColumns: '560px 1fr 280px',
-          gap: 10,
+          gridTemplateColumns: '540px 1fr 300px',
+          gap: 12,
         }}>
 
-          {/* ── Col A: Feed (fills full column height) ───────────────────── */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }}>
+          {/* ── Col A: Feed  +  Current Detections ───────────────────────── */}
+          <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
 
-            {/* Live Feed — fills column, video is 16:9 at top */}
+            {/* Feed card — fills full column height */}
             <div style={{ ...card, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
               {/* Feed header */}
               <div style={cardHead}>
@@ -642,9 +699,32 @@ export default function Dashboard() {
                 }}>{streaming ? 'Stop' : streamState === 'Connecting' ? 'Connecting…' : 'Start Stream'}</button>
               </div>
 
-              {/* Video — 16:9 within 560px column = ~315px tall */}
-              <div style={{ position: 'relative', background: '#0a0e14', aspectRatio: '16/9', flexShrink: 0, overflow: 'hidden' }}>
-                {streaming ? (
+              {/* Video — 4:3 ratio within 540px col = 405px tall, suits portrait paddy images */}
+              <div style={{ position: 'relative', background: '#0a0e14', aspectRatio: '4/3', flexShrink: 0, overflow: 'hidden' }}>
+                {uploadedImage ? (
+                  <>
+                    <img
+                      src={uploadedImage}
+                      alt="Analysed frame"
+                      style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
+                    />
+                    {isAnalyzing && (
+                      <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.62)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
+                        <div className="spinner" style={{ width: 26, height: 26, border: '2px solid rgba(255,255,255,0.15)', borderTopColor: '#fff', borderRadius: '50%' }} />
+                        <span style={{ fontSize: 11, color: '#fff', fontWeight: 600, letterSpacing: '0.04em' }}>Analysing…</span>
+                      </div>
+                    )}
+                    <button
+                      onClick={() => { setUploadedImage(null); setImageBboxes([]); }}
+                      style={{
+                        position: 'absolute', top: 7, right: 9, cursor: 'pointer',
+                        background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)',
+                        border: '1px solid rgba(255,255,255,0.15)', borderRadius: 4,
+                        color: '#fff', fontSize: 9, fontWeight: 700, padding: '2px 8px',
+                      }}
+                    >✕ Clear</button>
+                  </>
+                ) : streaming ? (
                   <>
                     <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(160deg,#0b1e0d,#0c190e 40%,#071009)' }} />
                     <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0.35 }}
@@ -730,86 +810,90 @@ export default function Dashboard() {
                     </span>
                   </div>
                 )}
+                <div style={{ width: 1, height: 12, background: T.border, flexShrink: 0 }} />
+                <input ref={fileInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleImageAnalyze} />
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isAnalyzing}
+                  style={{
+                    flexShrink: 0, fontSize: 9, fontWeight: 700, padding: '3px 9px', borderRadius: 5,
+                    cursor: isAnalyzing ? 'wait' : 'pointer', whiteSpace: 'nowrap',
+                    border: '1px solid rgba(37,99,235,0.25)',
+                    background: isAnalyzing ? '#f3f4f6' : 'rgba(37,99,235,0.07)',
+                    color: isAnalyzing ? T.textFaint : '#2563eb',
+                  }}
+                >
+                  {isAnalyzing ? 'Analysing…' : '📷 Analyse Image'}
+                </button>
               </div>
 
-              {/* ── Current Frame Detections (fills remaining card height) ── */}
+              {/* ── Current Frame Detections ─────────────────────────────────── */}
               <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-                <div style={{ padding: '8px 12px 6px', borderBottom: `1px solid ${T.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
-                  <span style={{ ...panelTitle }}>Current Frame Detections</span>
-                  {streaming && (
-                    <span className="mono" style={{ fontSize: 9, color: T.textFaint }}>
-                      {MOCK_BOXES.length} object{MOCK_BOXES.length !== 1 ? 's' : ''} detected
-                    </span>
-                  )}
-                </div>
-
-                {streaming ? (
-                  <div style={{ flex: 1, overflowY: 'auto' }}>
-                    {MOCK_BOXES.map(({ label, conf }, i) => {
-                      const confNum = parseFloat(conf) / 100;
-                      const sev = getSev(confNum);
-                      const fullName = DISEASES.find(d => ABBREV[d] === label) ?? label;
-                      return (
-                        <div key={label} style={{
-                          display: 'flex', alignItems: 'center', gap: 10,
-                          padding: '9px 12px',
-                          borderBottom: i < MOCK_BOXES.length - 1 ? `1px solid ${T.border}` : 'none',
-                        }}>
-                          <div style={{
-                            width: 28, height: 28, borderRadius: 6, flexShrink: 0,
-                            background: sev.bg, border: `1px solid ${sev.border}`,
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                          }}>
-                            <span className="mono" style={{ fontSize: 9, fontWeight: 700, color: sev.text }}>{label}</span>
-                          </div>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontSize: 11, fontWeight: 600, color: T.text }}>{fullName}</div>
-                            <div className="mono" style={{ fontSize: 9, color: T.textFaint, marginTop: 2 }}>
-                              Bbox detected · Frame {currentFrameId}
-                            </div>
-                          </div>
-                          <span className="mono" style={{
-                            fontSize: 11, fontWeight: 800, color: sev.text, flexShrink: 0,
-                          }}>{conf}</span>
+                {(() => {
+                  const activeBoxes = imageBboxes.length > 0 ? imageBboxes : streaming ? MOCK_BOXES : [];
+                  return (
+                    <>
+                      <div style={{ padding: '8px 12px 6px', borderBottom: `1px solid ${T.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
+                        <span style={{ ...panelTitle }}>Current Frame Detections</span>
+                        {activeBoxes.length > 0 && (
+                          <span className="mono" style={{ fontSize: 9, color: T.textFaint }}>
+                            {activeBoxes.length} object{activeBoxes.length !== 1 ? 's' : ''} detected
+                          </span>
+                        )}
+                      </div>
+                      {activeBoxes.length > 0 ? (
+                        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+                          {activeBoxes.map(({ label, conf }, i) => {
+                            const confNum = parseFloat(conf) / 100;
+                            const sev = getSev(confNum);
+                            const fullName = DISEASES.find(d => ABBREV[d] === label) ?? label;
+                            return (
+                              <div key={`${label}-${i}`} style={{
+                                display: 'flex', alignItems: 'center', gap: 10,
+                                padding: '9px 12px',
+                                borderBottom: i < activeBoxes.length - 1 ? `1px solid ${T.border}` : 'none',
+                              }}>
+                                <div style={{
+                                  width: 28, height: 28, borderRadius: 6, flexShrink: 0,
+                                  background: sev.bg, border: `1px solid ${sev.border}`,
+                                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                }}>
+                                  <span className="mono" style={{ fontSize: 9, fontWeight: 700, color: sev.text }}>{label}</span>
+                                </div>
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <div style={{ fontSize: 11, fontWeight: 600, color: T.text }}>{fullName}</div>
+                                  <div className="mono" style={{ fontSize: 9, color: T.textFaint, marginTop: 2 }}>
+                                    Bbox detected · Frame {currentFrameId}
+                                  </div>
+                                </div>
+                                <span className="mono" style={{
+                                  fontSize: 11, fontWeight: 800, color: sev.text, flexShrink: 0,
+                                }}>{conf}</span>
+                              </div>
+                            );
+                          })}
                         </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: 0.4 }}>
-                    <div style={{ fontSize: 22, lineHeight: 1 }}>📡</div>
-                    <div style={{ fontSize: 11, color: T.textMuted, fontWeight: 600 }}>No active detections</div>
-                    <div style={{ fontSize: 10, color: T.textFaint }}>Start stream to see live results</div>
-                  </div>
-                )}
+                      ) : (
+                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: 0.4 }}>
+                          <div style={{ fontSize: 22, lineHeight: 1 }}>📡</div>
+                          <div style={{ fontSize: 11, color: T.textMuted, fontWeight: 600 }}>No active detections</div>
+                          <div style={{ fontSize: 10, color: T.textFaint }}>Upload an image or start stream</div>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             </div>
 
+
           </div>{/* end Col A */}
 
-          {/* ── Col B: Detection Log (full column height) ────────────────── */}
+          {/* ── Col B: Detection Log ──────────────────────────────────────── */}
           <div style={{ ...card, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
             <div style={cardHead}>
-              <div>
-                <div style={panelTitle}>Detection Log</div>
-                <div style={{ fontSize: 10, color: T.textFaint, marginTop: 1 }}>{totalDet} recorded events</div>
-              </div>
-              <div style={{ display: 'flex', gap: 7 }}>
-                <button onClick={exportCSV} style={{
-                  display: 'flex', alignItems: 'center', gap: 4,
-                  fontSize: 11, fontWeight: 700, padding: '5px 12px', borderRadius: 6, cursor: 'pointer',
-                  color: '#1d4ed8', background: 'rgba(37,99,235,0.07)', border: '1px solid rgba(37,99,235,0.2)',
-                }}>
-                  <span style={{ fontSize: 12 }}>↓</span> Export CSV
-                </button>
-                <button onClick={exportPDF} style={{
-                  display: 'flex', alignItems: 'center', gap: 4,
-                  fontSize: 11, fontWeight: 700, padding: '5px 12px', borderRadius: 6, cursor: 'pointer',
-                  color: '#15803d', background: 'rgba(22,163,74,0.07)', border: '1px solid rgba(22,163,74,0.2)',
-                }}>
-                  <span style={{ fontSize: 12 }}>📋</span> Generate PDF
-                </button>
-              </div>
+              <div style={panelTitle}>Detection Log</div>
+              <div style={{ fontSize: 10, color: T.textFaint }}>{totalDet} recorded events</div>
             </div>
 
             {/* Table — scrolls within panel */}
@@ -843,7 +927,7 @@ export default function Dashboard() {
                         <td className="mono" style={{ padding: '9px 14px 9px 0', fontSize: 11, color: T.textMuted, whiteSpace: 'nowrap' }}>
                           {fmtTime(d.timestamp)}
                         </td>
-                        <td style={{ padding: '9px 14px', fontSize: 12, fontWeight: 600, color: T.text }}>{d.disease}</td>
+                        <td style={{ padding: '11px 14px', fontSize: 13, fontWeight: 700, color: T.text }}>{d.disease}</td>
                         <td style={{ padding: '9px 14px' }}>
                           <span className="mono" style={{
                             fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 99,
@@ -862,7 +946,7 @@ export default function Dashboard() {
             </div>
           </div>{/* end Col B */}
 
-          {/* ── Col C: Map + Telemetry + Disease Classes ─────────────────── */}
+          {/* ── Col C: Sidebar ────────────────────────────────────────────── */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0, overflowY: 'auto' }}>
 
             {/* Detection Map */}
@@ -886,50 +970,36 @@ export default function Dashboard() {
               </div>
             </div>
 
-            {/* Telemetry */}
+            {/* Session Actions */}
             <div style={{ ...card, flexShrink: 0 }}>
               <div style={cardHead}>
-                <span style={panelTitle}>Telemetry</span>
-                {/* Mission state pills */}
-                <div style={{ display: 'flex', gap: 2, background: '#f3f4f6', borderRadius: 6, padding: 2 }}>
-                  {(['PRE-FLIGHT','IN-FLIGHT','LANDING','COMPLETE'] as MissionState[]).map(s => {
-                    const st     = MS[s];
-                    const active = missionState === s;
-                    return (
-                      <button key={s} onClick={() => setMissionState(s)} style={{
-                        fontSize: 7, fontWeight: 700, padding: '2px 4px', borderRadius: 4, cursor: 'pointer',
-                        letterSpacing: '0.02em', transition: 'all 0.15s',
-                        color: active ? st.color : T.textFaint,
-                        background: active ? T.panel : 'transparent',
-                        border: `1px solid ${active ? st.border : 'transparent'}`,
-                        boxShadow: active ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
-                      }}>{s.replace('-', ' ')}</button>
-                    );
-                  })}
-                </div>
+                <div style={panelTitle}>Session Actions</div>
               </div>
-              <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <TelCard label="Battery"  value={Math.floor(battery)}    unit="%" bar={battery} barColor={batteryColor} />
-                  <TelCard label="Altitude" value={altitude.toFixed(1)} unit="m" />
-                </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <TelCard label="Speed"       value={speed.toFixed(1)}        unit="km/h" />
-                  <TelCard label="Flight Time" value={fmtDuration(flightSec)} unit="" />
-                </div>
-                {/* GPS signal */}
-                <div style={{
-                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                  background: T.pageBg, border: `1px solid ${T.border}`, borderRadius: 6, padding: '6px 9px',
+              <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 7 }}>
+                <button onClick={handleClearLog} style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+                  width: '100%', padding: '8px 12px', borderRadius: 7, cursor: 'pointer',
+                  fontSize: 11, fontWeight: 700, transition: 'all 0.15s',
+                  color: '#dc2626', background: 'rgba(220,38,38,0.07)', border: '1px solid rgba(220,38,38,0.2)',
                 }}>
-                  <span style={{ fontSize: 9, fontWeight: 700, color: T.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em' }}>GPS</span>
-                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2 }}>
-                    {[3,5,7,8,10,10,9].map((h, i) => (
-                      <div key={i} style={{ width: 3, height: h * 1.4, background: i < 5 ? '#16a34a' : T.border, borderRadius: '1px 1px 0 0' }} />
-                    ))}
-                    <span style={{ fontSize: 9, color: '#16a34a', marginLeft: 4, fontWeight: 700 }}>Strong</span>
-                  </div>
-                </div>
+                  🗑 Clear Detection Log
+                </button>
+                <button onClick={exportCSV} style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+                  width: '100%', padding: '8px 12px', borderRadius: 7, cursor: 'pointer',
+                  fontSize: 11, fontWeight: 700, transition: 'all 0.15s',
+                  color: '#1d4ed8', background: 'rgba(37,99,235,0.07)', border: '1px solid rgba(37,99,235,0.2)',
+                }}>
+                  ↓ Export CSV
+                </button>
+                <button onClick={exportPDF} style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+                  width: '100%', padding: '8px 12px', borderRadius: 7, cursor: 'pointer',
+                  fontSize: 11, fontWeight: 700, transition: 'all 0.15s',
+                  color: '#15803d', background: 'rgba(22,163,74,0.07)', border: '1px solid rgba(22,163,74,0.2)',
+                }}>
+                  📋 Generate PDF
+                </button>
               </div>
             </div>
 
@@ -963,7 +1033,7 @@ export default function Dashboard() {
             </div>
 
           </div>{/* end Col C */}
-        </div>{/* end 3-column grid */}
+        </div>{/* end grid */}
       </div>{/* end body */}
     </div>
   );

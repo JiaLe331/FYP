@@ -83,6 +83,7 @@ async def detect(file: UploadFile = File(...)):
     if img is None:
         raise HTTPException(status_code=400, detail="Invalid or unreadable image file.")
 
+    annotated_b64 = ""
     if settings.mock_mode:
         import random
         from stream import MOCK_CLASSES
@@ -97,7 +98,7 @@ async def detect(file: UploadFile = File(...)):
         ]
     else:
         from inference import run_inference
-        raw_detections = run_inference(img)
+        raw_detections, annotated_b64 = run_inference(img)
 
     gps = get_gps()
     timestamp = datetime.now(timezone.utc).isoformat()
@@ -119,7 +120,7 @@ async def detect(file: UploadFile = File(...)):
     if events:
         await manager.broadcast({"type": "detections", "data": events})
 
-    return {"detections": events}
+    return {"detections": events, "annotated_image": annotated_b64}
 
 
 # ── Stream control ────────────────────────────────────────────────────────────

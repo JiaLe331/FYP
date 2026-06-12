@@ -1,3 +1,6 @@
+import base64
+
+import cv2
 import numpy as np
 from ultralytics import YOLO
 
@@ -24,8 +27,14 @@ def get_model() -> YOLO:
     return _model
 
 
-def run_inference(image: np.ndarray) -> list[dict]:
+def run_inference(image: np.ndarray) -> tuple[list[dict], str]:
     results = get_model()(image, verbose=False)[0]
+
+    # Use YOLO's built-in renderer — returns a BGR numpy array with boxes/labels
+    annotated_bgr = results.plot()
+    ok, buf = cv2.imencode(".jpg", annotated_bgr, [cv2.IMWRITE_JPEG_QUALITY, 92])
+    b64 = base64.b64encode(buf.tobytes()).decode("utf-8") if ok else ""
+
     detections = []
     for box in results.boxes:
         cls_id = int(box.cls[0])
@@ -37,4 +46,4 @@ def run_inference(image: np.ndarray) -> list[dict]:
             "bbox": {"x1": round(x1, 1), "y1": round(y1, 1),
                      "x2": round(x2, 1), "y2": round(y2, 1)},
         })
-    return detections
+    return detections, b64

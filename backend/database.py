@@ -1,6 +1,5 @@
 from config import settings
 
-# In-memory store used when mock_mode=True or Supabase credentials are absent
 _store: list[dict] = []
 
 
@@ -10,27 +9,41 @@ def _supabase_client():
 
 
 def insert_detection(event: dict) -> dict:
-    if settings.mock_mode or not settings.supabase_url:
-        _store.append(event)
-        return event
-    result = _supabase_client().table("disease_detections").insert(event).execute()
-    return result.data[0]
+    _store.append(event)
+    if settings.supabase_url and settings.supabase_key:
+        try:
+            row = {
+                "disease":     event["disease"],
+                "confidence":  event["confidence"],
+                "gps_lat":     event.get("lat"),
+                "gps_lng":     event.get("lng"),
+                "frame_id":    event.get("frame_id"),
+                "detected_at": event.get("timestamp"),
+            }
+            result = _supabase_client().table("disease_detections").insert(row).execute()
+            return result.data[0]
+        except Exception as exc:
+            print(f"[db] Supabase insert failed: {exc}")
+    return event
 
 
 def get_detections(limit: int = 200) -> list[dict]:
-    if settings.mock_mode or not settings.supabase_url:
+    if not settings.supabase_url or not settings.supabase_key:
         return list(reversed(_store))[:limit]
-    result = (
-        _supabase_client()
-        .table("disease_detections")
-        .select("*")
-        .order("timestamp", desc=True)
-        .limit(limit)
-        .execute()
-    )
-    return result.data
+    try:
+        result = (
+            _supabase_client()
+            .table("disease_detections")
+            .select("*")
+            .order("detected_at", desc=True)
+            .limit(limit)
+            .execute()
+        )
+        return result.data
+    except Exception as exc:
+        print(f"[db] Supabase get failed: {exc}")
+        return list(reversed(_store))[:limit]
 
 
 def clear_store() -> None:
-    """Clear in-memory store between sessions (mock mode only)."""
     _store.clear()
