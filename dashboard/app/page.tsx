@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import jsPDF from 'jspdf';
-import { useVideoAnalysis, videoClass, videoTime } from './useVideoAnalysis';
+import { useVideoAnalysis, videoClass, videoTime, type VideoFrame } from './useVideoAnalysis';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -254,6 +254,8 @@ export default function Dashboard() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const video = useVideoAnalysis();
+  const [pdfError, setPdfError] = useState('');
+  const [exportingPDF, setExportingPDF] = useState(false);
 
   const [streaming, setStreaming]       = useState(false);
   const [streamState, setStreamState]   = useState<StreamState>('Disconnected');
@@ -468,7 +470,31 @@ export default function Dashboard() {
   const topDisease      = Object.entries(diseaseCount).sort((a, b) => b[1] - a[1])[0];
   const framesProcessed = totalDet * 3 + 142;
 
-  const exportPDF = useCallback(() => {
+  const exportPDF = useCallback(async () => {
+    const sourceJob = video.visible ? video.job : null;
+    if (video.visible && !sourceJob) return;
+    setPdfError('');
+    setExportingPDF(true);
+    try {
+    let savedFrames: VideoFrame[] = [];
+    if (sourceJob) {
+      // Read every saved frame, independently of the selected preview or polling delay.
+      const response = await fetch(`${BACKEND_URL}/video/jobs/${sourceJob.id}/records?after=0`, { signal: AbortSignal.timeout(15000) });
+      if (!response.ok) throw new Error('Could not load the video results for the PDF.');
+      savedFrames = ((await response.json()) as { frames: VideoFrame[] }).frames;
+    }
+    let reportIndex = 0;
+    const reportRows = sourceJob ? savedFrames.flatMap(frame => frame.detections.map(d => ({
+      id: `DET-${String(++reportIndex).padStart(4, '0')}`, time: videoTime(frame.video_seconds),
+      disease: videoClass(d.class), confidence: d.confidence, lat: null, lng: null,
+      frameId: String(frame.frame_number + 1),
+    }))) : detections.map(d => ({ ...d, time: fmtTime(d.timestamp) }));
+    const reportTotal = sourceJob ? reportRows.length : totalDet;
+    const reportAvg = sourceJob ? (reportTotal ? reportRows.reduce((sum, d) => sum + d.confidence, 0) / reportTotal : 0) : avgConf;
+    const reportCounts = reportRows.reduce<Record<string, number>>((counts, d) => {
+      counts[d.disease] = (counts[d.disease] ?? 0) + 1; return counts;
+    }, {});
+    const reportTop = Object.entries(reportCounts).sort((a, b) => b[1] - a[1])[0];
     const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
     const pageW = 210;
     const margin = 14;
@@ -482,14 +508,14 @@ export default function Dashboard() {
     doc.text('Paddy Disease Monitoring System', margin, 10);
     doc.setFontSize(8);
     doc.setFont('helvetica', 'normal');
-    doc.text('Post-Flight Detection Report  ·  Urban Rooftop Drone Survey', margin, 17);
+    doc.text(sourceJob ? 'Video Detection Report  ·  Recorded Video' : 'Post-Flight Detection Report  ·  Urban Rooftop Drone Survey', margin, 17);
     doc.text(`Generated: ${new Date().toLocaleString('en-MY')}`, pageW - margin, 17, { align: 'right' });
 
     const cards = [
-      { label: 'Total Detections', value: String(totalDet) },
-      { label: 'Avg Confidence',   value: totalDet > 0 ? `${(avgConf * 100).toFixed(1)}%` : '--' },
-      { label: 'Most Detected',    value: topDisease ? ABBREV[topDisease[0] as DiseaseClass] : '--' },
-      { label: 'Flight Time',      value: fmtDuration(flightSec) },
+      { label: 'Total Detections', value: String(reportTotal) },
+      { label: 'Avg Confidence',   value: reportTotal > 0 ? `${(reportAvg * 100).toFixed(1)}%` : '--' },
+      { label: 'Most Detected',    value: sourceJob ? reportTop ? ABBREV[reportTop[0] as DiseaseClass] ?? reportTop[0].toUpperCase() : '--' : topDisease ? ABBREV[topDisease[0] as DiseaseClass] : '--' },
+      { label: sourceJob ? 'Video Duration' : 'Flight Time', value: sourceJob ? videoTime(sourceJob.duration_seconds) : fmtDuration(flightSec) },
     ];
     const cardW = colW / cards.length;
     cards.forEach((c, i) => {
@@ -507,6 +533,13 @@ export default function Dashboard() {
     });
 
     let y = 52;
+    if (sourceJob) {
+      doc.setFontSize(8);
+      doc.setTextColor(107, 114, 128);
+      const lines = doc.splitTextToSize(`${sourceJob.filename} | ${sourceJob.status} | ${savedFrames.length} frames analysed`, colW) as string[];
+      doc.text(lines, margin, y);
+      y += lines.length * 4 + 5;
+    }
     doc.setTextColor(17, 24, 39);
     doc.setFontSize(9);
     doc.setFont('helvetica', 'bold');
@@ -524,6 +557,7 @@ export default function Dashboard() {
       { label: 'LONGITUDE', x: margin + 146, },
       { label: 'FRAME',     x: margin + 172, },
     ];
+    function tableHeader() {
     doc.setFillColor(249, 250, 251);
     doc.rect(margin, y, colW, 6, 'F');
     doc.setFontSize(7);
@@ -533,9 +567,12 @@ export default function Dashboard() {
     y += 6;
 
     doc.setFont('helvetica', 'normal');
+    }
+    tableHeader();
+
     const rowH = 5.5;
-    detections.forEach((d, idx) => {
-      if (y + rowH > 280) { doc.addPage(); y = 14; }
+    reportRows.forEach((d, idx) => {
+      if (y + rowH > 280) { doc.addPage(); y = 14; if (sourceJob) tableHeader(); }
       doc.setFillColor(idx % 2 === 0 ? 255 : 250, idx % 2 === 0 ? 255 : 250, idx % 2 === 0 ? 255 : 250);
       doc.rect(margin, y, colW, rowH, 'F');
       const conf = d.confidence;
@@ -544,7 +581,7 @@ export default function Dashboard() {
       doc.setFontSize(6.5);
       doc.setTextColor(107, 114, 128);
       doc.text(d.id,               cols[0].x + 1, y + 3.8);
-      doc.text(fmtTime(d.timestamp), cols[1].x + 1, y + 3.8);
+      doc.text(d.time, cols[1].x + 1, y + 3.8);
       doc.setTextColor(17, 24, 39);
       doc.text(d.disease,          cols[2].x + 1, y + 3.8);
       doc.setTextColor(...sevColor);
@@ -552,13 +589,19 @@ export default function Dashboard() {
       doc.text(`${(conf * 100).toFixed(1)}%`, cols[3].x + 1, y + 3.8);
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(107, 114, 128);
-      doc.text(d.lat.toFixed(5),   cols[4].x + 1, y + 3.8);
-      doc.text(d.lng.toFixed(5),   cols[5].x + 1, y + 3.8);
+      doc.text(d.lat?.toFixed(5) ?? '--',   cols[4].x + 1, y + 3.8);
+      doc.text(d.lng?.toFixed(5) ?? '--',   cols[5].x + 1, y + 3.8);
       doc.text(d.frameId,          cols[6].x + 1, y + 3.8);
       doc.setDrawColor(229, 231, 235);
       doc.line(margin, y + rowH, pageW - margin, y + rowH);
       y += rowH;
     });
+
+    if (sourceJob && reportRows.length === 0) {
+      doc.setFontSize(8);
+      doc.setTextColor(107, 114, 128);
+      doc.text('No detections.', margin + 1, y + 5);
+    }
 
     const totalPages = doc.getNumberOfPages();
     for (let p = 1; p <= totalPages; p++) {
@@ -570,8 +613,13 @@ export default function Dashboard() {
       doc.text(`Page ${p} of ${totalPages}`, pageW - margin, 292, { align: 'right' });
     }
 
-    doc.save(`detection_report_${new Date().toISOString().slice(0,10)}.pdf`);
-  }, [detections, totalDet, avgConf, topDisease, flightSec]);
+    doc.save(`${sourceJob ? 'video_' : ''}detection_report_${new Date().toISOString().slice(0,10)}.pdf`);
+    } catch (error) {
+      setPdfError(error instanceof Error ? error.message : 'Could not generate the PDF.');
+    } finally {
+      setExportingPDF(false);
+    }
+  }, [detections, totalDet, avgConf, topDisease, flightSec, video.visible, video.job]);
 
   const streamColor = streamState === 'Connected' ? '#15803d' : streamState === 'Connecting' ? '#b45309' : T.textFaint;
 
@@ -707,7 +755,7 @@ export default function Dashboard() {
                 </div>
         </div>
 
-        {video.visible && video.error && <div role="alert" style={{ padding: '10px 14px', borderRadius: 7, background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' }}>{video.error}</div>}
+        {(pdfError || (video.visible && video.error)) && <div role="alert" style={{ padding: '10px 14px', borderRadius: 7, background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' }}>{pdfError || video.error}</div>}
 
         {/* ── Stats bar — 4 separate cards ──────────────────────────────── */}
         <div className="dashboard-stats">
@@ -1039,13 +1087,13 @@ export default function Dashboard() {
                 }}>
                   ↓ Export CSV
                 </button>
-                <button onClick={exportPDF} disabled={video.visible} style={{
+                <button onClick={exportPDF} disabled={exportingPDF || (video.visible && (video.busy || !video.job))} style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
                   width: '100%', padding: '8px 12px', borderRadius: 7, cursor: 'pointer',
                   fontSize: 14, fontWeight: 700, transition: 'all 0.15s',
                   color: '#15803d', background: 'rgba(22,163,74,0.07)', border: '1px solid rgba(22,163,74,0.2)',
                 }}>
-                  📋 Generate PDF
+                  {exportingPDF ? 'Generating PDF…' : '📋 Generate PDF'}
                 </button>
               </div>
             </div>
