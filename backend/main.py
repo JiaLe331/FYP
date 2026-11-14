@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import asynccontextmanager
 import json
 import uuid
 from datetime import datetime, timezone
@@ -13,16 +14,27 @@ from config import settings
 from database import clear_store, get_detections, insert_detection
 from gps import get_gps
 from stream import is_streaming, start_stream, stop_stream
+from video import jobs, router as video_router
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    jobs.recover()
+    yield
+    await jobs.shutdown()
 
 app = FastAPI(
     title="Paddy Disease Detection API",
     description="FastAPI backend for YOLOv8 rice disease detection. Set MOCK_MODE=true to run without a drone or model.",
     version="1.0.0",
+    lifespan=lifespan,
 )
+
+app.include_router(video_router)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://192.168.100.230:3000"],
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000", "http://192.168.100.230:3000"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
