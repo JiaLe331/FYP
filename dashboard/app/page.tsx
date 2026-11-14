@@ -161,10 +161,10 @@ const card: React.CSSProperties = {
 };
 const cardHead: React.CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-  padding: '9px 13px', borderBottom: `1px solid ${T.border}`, flexShrink: 0,
+  padding: '12px 14px', gap: 10, flexWrap: 'wrap', borderBottom: `1px solid ${T.border}`, flexShrink: 0,
 };
 const panelTitle: React.CSSProperties = {
-  fontSize: 11, fontWeight: 700, color: T.text, letterSpacing: '0.01em',
+  fontSize: 14, fontWeight: 700, color: T.text, letterSpacing: '0.01em',
 };
 
 // ─── GPS Map (compact: W=260 H=110 for 280px sidebar) ───────────────────────
@@ -574,7 +574,7 @@ export default function Dashboard() {
 
   // ── Render ──────────────────────────────────────────────────────────────────
   return (
-    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: T.pageBg, color: T.text }}>
+    <div className="dashboard-layout" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: T.pageBg, color: T.text, fontSize: 14 }}>
 
       {/* ── Header ─────────────────────────────────────────────────────── */}
       <header style={{
@@ -582,7 +582,7 @@ export default function Dashboard() {
         background: 'rgba(255,255,255,0.97)', backdropFilter: 'blur(10px)',
         borderBottom: `1px solid ${T.border}`, boxShadow: '0 1px 0 rgba(0,0,0,0.04)',
       }}>
-        <div style={{ padding: '0 20px', height: 52, display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div className="dashboard-header" style={{ padding: '12px 20px', minHeight: 60, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
           {/* System name — leftmost */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <div style={{
@@ -591,7 +591,7 @@ export default function Dashboard() {
               border: '1px solid rgba(22,163,74,0.22)',
               display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14,
             }}>🌾</div>
-            <div style={{ fontSize: 13, fontWeight: 800, color: T.text, letterSpacing: '-0.01em', lineHeight: 1.15 }}>
+            <div style={{ fontSize: 18, fontWeight: 800, color: T.text, letterSpacing: '-0.01em', lineHeight: 1.15 }}>
               Paddy Disease Monitoring System
             </div>
           </div>
@@ -602,7 +602,7 @@ export default function Dashboard() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <div style={{ width: 5, height: 5, borderRadius: '50%', background: '#16a34a' }} />
             <div>
-              <div style={{ fontSize: 9, color: T.textFaint, fontWeight: 500, lineHeight: 1 }}>SESSION</div>
+              <div style={{ fontSize: 12, color: T.textFaint, fontWeight: 500, lineHeight: 1 }}>SESSION</div>
               <div className="mono" style={{ fontSize: 13, fontWeight: 700, color: T.text, lineHeight: 1.1 }}>{fmtDuration(flightSec)}</div>
             </div>
           </div>
@@ -615,20 +615,74 @@ export default function Dashboard() {
             background: '#f3f4f6', border: `1px solid ${T.border}`,
           }}>
             <span style={{ fontSize: 12 }}>🚁</span>
-            <span style={{ fontSize: 10, fontWeight: 600, color: T.textSec }}>DJI Mini 2</span>
-            <span style={{ fontSize: 9, color: T.textFaint }}>· YOLOv8</span>
+            <span style={{ fontSize: 12, fontWeight: 600, color: T.textSec }}>DJI Mini 2</span>
+            <span style={{ fontSize: 12, color: T.textFaint }}>· YOLOv8</span>
           </div>
         </div>
       </header>
 
       {/* ── Body ─────────────────────────────────────────────────────────── */}
       <div style={{
-        flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column',
-        padding: '12px 18px', gap: 10, overflow: 'hidden',
+        flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column',
+        padding: '16px 18px', gap: 16,
       }}>
 
+        <div className="source-controls" style={card}>
+              {/* ── RTMP config + frame info strip ── */}
+              <div className="stream-controls" style={{ flex: 1, padding: '10px 14px', flexShrink: 0, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 12, fontWeight: 600, color: T.textMuted, whiteSpace: 'nowrap' }}>RTMP</span>
+                <input
+                  value={rtmpUrl}
+                  onChange={e => setRtmpUrl(e.target.value)}
+                  disabled={streaming}
+                  className="mono"
+                  style={{
+                    flex: 1, minWidth: 0, fontSize: 14, color: streaming ? T.textFaint : T.textSec,
+                    background: 'transparent', border: 'none', outline: 'none',
+                    padding: 0, cursor: streaming ? 'default' : 'text',
+                  }}
+                />
+                {streaming && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                    <div style={{ width: 1, height: 12, background: T.border }} />
+                    <span className="mono" style={{ fontSize: 12, color: T.textFaint }}>
+                      {currentFrameId}
+                    </span>
+                    <div style={{ width: 1, height: 12, background: T.border }} />
+                    <span style={{ fontSize: 12, color: '#16a34a', fontWeight: 600 }}>
+                      {(frameRate).toFixed(2)} fps
+                    </span>
+                  </div>
+                )}
+              </div>
+
+                <div className="feed-actions" style={{ padding: '10px 14px' }}>
+                <input ref={fileInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleImageAnalyze} />
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isAnalyzing}
+                  style={{
+                    flexShrink: 0, fontSize: 14, fontWeight: 700, padding: '8px 12px', borderRadius: 5,
+                    cursor: isAnalyzing ? 'wait' : 'pointer', whiteSpace: 'nowrap',
+                    border: '1px solid rgba(37,99,235,0.25)',
+                    background: isAnalyzing ? '#f3f4f6' : 'rgba(37,99,235,0.07)',
+                    color: isAnalyzing ? T.textFaint : '#2563eb',
+                  }}
+                >
+                  {isAnalyzing ? 'Analysing…' : '📷 Analyse Image'}
+                </button>
+                <button onClick={handleStreamToggle} disabled={streamState === 'Connecting'} style={{
+                  fontSize: 14, fontWeight: 700, padding: '8px 12px', borderRadius: 6,
+                  cursor: streamState === 'Connecting' ? 'wait' : 'pointer', transition: 'all 0.15s',
+                  border: `1px solid ${streaming ? 'rgba(220,38,38,0.3)' : streamState === 'Connecting' ? 'rgba(217,119,6,0.3)' : 'rgba(22,163,74,0.3)'}`,
+                  background: streaming ? 'rgba(220,38,38,0.07)' : streamState === 'Connecting' ? 'rgba(217,119,6,0.07)' : 'rgba(22,163,74,0.07)',
+                  color: streaming ? '#dc2626' : streamState === 'Connecting' ? '#d97706' : '#15803d',
+                }}>{streaming ? 'Stop' : streamState === 'Connecting' ? 'Connecting…' : 'Start Stream'}</button>
+                </div>
+        </div>
+
         {/* ── Stats bar — 4 separate cards ──────────────────────────────── */}
-        <div style={{ flexShrink: 0, display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 10 }}>
+        <div className="dashboard-stats">
           {([
             { label: 'Total Detections', value: String(totalDet),        sub: 'this session',   accent: '#16a34a' },
             { label: 'Most Detected',    value: topDisease ? ABBREV[topDisease[0] as DiseaseClass] : '--', sub: topDisease?.[0] ?? '-', accent: '#dc2626' },
@@ -646,10 +700,10 @@ export default function Dashboard() {
                 {value}
               </div>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 10, fontWeight: 700, color: T.textMuted, textTransform: 'uppercase', letterSpacing: '0.07em', lineHeight: 1 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: T.textMuted, textTransform: 'uppercase', letterSpacing: '0.07em', lineHeight: 1 }}>
                   {label}
                 </div>
-                <div style={{ fontSize: 10, color: T.textFaint, marginTop: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div style={{ fontSize: 12, color: T.textFaint, marginTop: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {sub}
                 </div>
               </div>
@@ -657,23 +711,14 @@ export default function Dashboard() {
           ))}
         </div>
 
-        {/* ── 3-column grid ──────────────────────────────────────────────
-              Col A (540px): Feed + Current Detections (full height)
-              Col B (1fr):   Detection Log
-              Col C (300px): Map + Telemetry + Disease Classes
-        ──────────────────────────────────────────────────────────────── */}
-        <div style={{
-          flex: 1, minHeight: 0,
-          display: 'grid',
-          gridTemplateColumns: '540px 1fr 300px',
-          gap: 12,
-        }}>
+        {/* Preview and detection log, with supporting panels below */}
+        <div className="dashboard-grid">
 
           {/* ── Col A: Feed  +  Current Detections ───────────────────────── */}
-          <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
 
-            {/* Feed card — fills full column height */}
-            <div style={{ ...card, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+            {/* Feed card — height follows its content */}
+            <div style={{ ...card, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
               {/* Feed header */}
               <div style={cardHead}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -681,26 +726,20 @@ export default function Dashboard() {
                     className={streaming ? 'live-dot' : ''} />
                   <span style={{ ...panelTitle }}>{streaming ? 'Live Feed' : 'Feed Offline'}</span>
                   <span className={streamState === 'Connecting' ? 'connecting' : ''} style={{
-                    fontSize: 9, fontWeight: 600, color: streamColor,
+                    fontSize: 12, fontWeight: 600, color: streamColor,
                     background: streamState === 'Connected' ? 'rgba(22,163,74,0.08)' : streamState === 'Connecting' ? 'rgba(217,119,6,0.08)' : '#f3f4f6',
                     border: `1px solid ${streamState === 'Connected' ? 'rgba(22,163,74,0.2)' : streamState === 'Connecting' ? 'rgba(217,119,6,0.2)' : T.border}`,
                     padding: '1px 6px', borderRadius: 99,
                   }}>{streamState}</span>
                   {streaming && (
-                    <span style={{ fontSize: 9, fontWeight: 700, color: T.textMuted, background: '#f3f4f6', border: `1px solid ${T.border}`, padding: '1px 5px', borderRadius: 4 }}>4K</span>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: T.textMuted, background: '#f3f4f6', border: `1px solid ${T.border}`, padding: '1px 5px', borderRadius: 4 }}>4K</span>
                   )}
                 </div>
-                <button onClick={handleStreamToggle} disabled={streamState === 'Connecting'} style={{
-                  fontSize: 10, fontWeight: 700, padding: '4px 10px', borderRadius: 6,
-                  cursor: streamState === 'Connecting' ? 'wait' : 'pointer', transition: 'all 0.15s',
-                  border: `1px solid ${streaming ? 'rgba(220,38,38,0.3)' : streamState === 'Connecting' ? 'rgba(217,119,6,0.3)' : 'rgba(22,163,74,0.3)'}`,
-                  background: streaming ? 'rgba(220,38,38,0.07)' : streamState === 'Connecting' ? 'rgba(217,119,6,0.07)' : 'rgba(22,163,74,0.07)',
-                  color: streaming ? '#dc2626' : streamState === 'Connecting' ? '#d97706' : '#15803d',
-                }}>{streaming ? 'Stop' : streamState === 'Connecting' ? 'Connecting…' : 'Start Stream'}</button>
+
               </div>
 
-              {/* Video — 4:3 ratio within 540px col = 405px tall, suits portrait paddy images */}
-              <div style={{ position: 'relative', background: '#0a0e14', aspectRatio: '4/3', flexShrink: 0, overflow: 'hidden' }}>
+              {/* Preview preserves the image aspect ratio without cropping */}
+              <div className="feed-preview" style={{ position: 'relative', background: '#0a0e14', aspectRatio: '16/9', flexShrink: 0, overflow: 'hidden' }}>
                 {uploadedImage ? (
                   <>
                     <img
@@ -711,7 +750,7 @@ export default function Dashboard() {
                     {isAnalyzing && (
                       <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.62)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
                         <div className="spinner" style={{ width: 26, height: 26, border: '2px solid rgba(255,255,255,0.15)', borderTopColor: '#fff', borderRadius: '50%' }} />
-                        <span style={{ fontSize: 11, color: '#fff', fontWeight: 600, letterSpacing: '0.04em' }}>Analysing…</span>
+                        <span style={{ fontSize: 12, color: '#fff', fontWeight: 600, letterSpacing: '0.04em' }}>Analysing…</span>
                       </div>
                     )}
                     <button
@@ -720,7 +759,7 @@ export default function Dashboard() {
                         position: 'absolute', top: 7, right: 9, cursor: 'pointer',
                         background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)',
                         border: '1px solid rgba(255,255,255,0.15)', borderRadius: 4,
-                        color: '#fff', fontSize: 9, fontWeight: 700, padding: '2px 8px',
+                        color: '#fff', fontSize: 14, fontWeight: 700, padding: '2px 6px',
                       }}
                     >✕ Clear</button>
                   </>
@@ -752,12 +791,12 @@ export default function Dashboard() {
                     {/* REC badge */}
                     <div style={{ position: 'absolute', top: 7, right: 9, display: 'flex', alignItems: 'center', gap: 4, background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)', padding: '2px 7px', borderRadius: 4 }}>
                       <div className="live-dot" style={{ width: 4, height: 4, borderRadius: '50%', background: '#dc2626' }} />
-                      <span className="mono" style={{ fontSize: 9, color: '#fff', fontWeight: 600 }}>REC</span>
+                      <span className="mono" style={{ fontSize: 12, color: '#fff', fontWeight: 600 }}>REC</span>
                     </div>
                     {/* Detection HUD */}
                     <div style={{ position: 'absolute', bottom: 7, left: 7, display: 'flex', gap: 4 }}>
                       {MOCK_BOXES.map(({ label, conf, color }) => (
-                        <div key={label} className="mono" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', border: `1px solid ${color}44`, padding: '2px 6px', borderRadius: 4, fontSize: 9, color, fontWeight: 700 }}>
+                        <div key={label} className="mono" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', border: `1px solid ${color}44`, padding: '2px 6px', borderRadius: 4, fontSize: 12, color, fontWeight: 700 }}>
                           {label} {conf}
                         </div>
                       ))}
@@ -778,57 +817,14 @@ export default function Dashboard() {
                     </svg>
                     <div style={{ textAlign: 'center' }}>
                       <div style={{ fontSize: 12, color: '#64748b', fontWeight: 700 }}>Stream offline</div>
-                      <div className="mono" style={{ fontSize: 9, color: '#94a3b8', marginTop: 2 }}>RTMP not connected</div>
+                      <div className="mono" style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>RTMP not connected</div>
                     </div>
                   </div>
                 )}
               </div>
 
-              {/* ── RTMP config + frame info strip ── */}
-              <div style={{ borderTop: `1px solid ${T.border}`, background: '#fafafa', padding: '7px 12px', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: 9, fontWeight: 600, color: T.textMuted, whiteSpace: 'nowrap' }}>RTMP</span>
-                <input
-                  value={rtmpUrl}
-                  onChange={e => setRtmpUrl(e.target.value)}
-                  disabled={streaming}
-                  className="mono"
-                  style={{
-                    flex: 1, fontSize: 9, color: streaming ? T.textFaint : T.textSec,
-                    background: 'transparent', border: 'none', outline: 'none',
-                    padding: 0, cursor: streaming ? 'default' : 'text',
-                  }}
-                />
-                {streaming && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                    <div style={{ width: 1, height: 12, background: T.border }} />
-                    <span className="mono" style={{ fontSize: 9, color: T.textFaint }}>
-                      {currentFrameId}
-                    </span>
-                    <div style={{ width: 1, height: 12, background: T.border }} />
-                    <span style={{ fontSize: 9, color: '#16a34a', fontWeight: 600 }}>
-                      {(frameRate).toFixed(2)} fps
-                    </span>
-                  </div>
-                )}
-                <div style={{ width: 1, height: 12, background: T.border, flexShrink: 0 }} />
-                <input ref={fileInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleImageAnalyze} />
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={isAnalyzing}
-                  style={{
-                    flexShrink: 0, fontSize: 9, fontWeight: 700, padding: '3px 9px', borderRadius: 5,
-                    cursor: isAnalyzing ? 'wait' : 'pointer', whiteSpace: 'nowrap',
-                    border: '1px solid rgba(37,99,235,0.25)',
-                    background: isAnalyzing ? '#f3f4f6' : 'rgba(37,99,235,0.07)',
-                    color: isAnalyzing ? T.textFaint : '#2563eb',
-                  }}
-                >
-                  {isAnalyzing ? 'Analysing…' : '📷 Analyse Image'}
-                </button>
-              </div>
-
               {/* ── Current Frame Detections ─────────────────────────────────── */}
-              <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
                 {(() => {
                   const activeBoxes = imageBboxes.length > 0 ? imageBboxes : streaming ? MOCK_BOXES : [];
                   return (
@@ -836,13 +832,13 @@ export default function Dashboard() {
                       <div style={{ padding: '8px 12px 6px', borderBottom: `1px solid ${T.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
                         <span style={{ ...panelTitle }}>Current Frame Detections</span>
                         {activeBoxes.length > 0 && (
-                          <span className="mono" style={{ fontSize: 9, color: T.textFaint }}>
+                          <span className="mono" style={{ fontSize: 12, color: T.textFaint }}>
                             {activeBoxes.length} object{activeBoxes.length !== 1 ? 's' : ''} detected
                           </span>
                         )}
                       </div>
                       {activeBoxes.length > 0 ? (
-                        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+                        <div style={{ maxHeight: 240, overflowY: 'auto' }}>
                           {activeBoxes.map(({ label, conf }, i) => {
                             const confNum = parseFloat(conf) / 100;
                             const sev = getSev(confNum);
@@ -858,26 +854,26 @@ export default function Dashboard() {
                                   background: sev.bg, border: `1px solid ${sev.border}`,
                                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                                 }}>
-                                  <span className="mono" style={{ fontSize: 9, fontWeight: 700, color: sev.text }}>{label}</span>
+                                  <span className="mono" style={{ fontSize: 12, fontWeight: 700, color: sev.text }}>{label}</span>
                                 </div>
                                 <div style={{ flex: 1, minWidth: 0 }}>
-                                  <div style={{ fontSize: 11, fontWeight: 600, color: T.text }}>{fullName}</div>
-                                  <div className="mono" style={{ fontSize: 9, color: T.textFaint, marginTop: 2 }}>
+                                  <div style={{ fontSize: 12, fontWeight: 600, color: T.text }}>{fullName}</div>
+                                  <div className="mono" style={{ fontSize: 12, color: T.textFaint, marginTop: 2 }}>
                                     Bbox detected · Frame {currentFrameId}
                                   </div>
                                 </div>
                                 <span className="mono" style={{
-                                  fontSize: 11, fontWeight: 800, color: sev.text, flexShrink: 0,
+                                  fontSize: 12, fontWeight: 800, color: sev.text, flexShrink: 0,
                                 }}>{conf}</span>
                               </div>
                             );
                           })}
                         </div>
                       ) : (
-                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: 0.4 }}>
+                        <div style={{ padding: '22px 14px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: 0.7 }}>
                           <div style={{ fontSize: 22, lineHeight: 1 }}>📡</div>
-                          <div style={{ fontSize: 11, color: T.textMuted, fontWeight: 600 }}>No active detections</div>
-                          <div style={{ fontSize: 10, color: T.textFaint }}>Upload an image or start stream</div>
+                          <div style={{ fontSize: 12, color: T.textMuted, fontWeight: 600 }}>No active detections</div>
+                          <div style={{ fontSize: 12, color: T.textFaint }}>Upload an image or start stream</div>
                         </div>
                       )}
                     </>
@@ -890,23 +886,23 @@ export default function Dashboard() {
           </div>{/* end Col A */}
 
           {/* ── Col B: Detection Log ──────────────────────────────────────── */}
-          <div style={{ ...card, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          <div style={{ ...card, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
             <div style={cardHead}>
               <div style={panelTitle}>Detection Log</div>
-              <div style={{ fontSize: 10, color: T.textFaint }}>{totalDet} recorded events</div>
+              <div style={{ fontSize: 12, color: T.textFaint }}>{totalDet} recorded events</div>
             </div>
 
             {/* Table — scrolls within panel */}
-            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <div className="detection-table" style={{ maxHeight: 540, overflow: 'auto' }}>
+              <table style={{ width: '100%', minWidth: 540, borderCollapse: 'collapse' }}>
                 <thead>
                   <tr>
                     {['', 'Time', 'Disease', 'Confidence', 'Coordinates', 'Frame'].map((h, i) => (
                       <th key={h || `col-${i}`} style={{
                         textAlign: 'left',
-                        padding: h === '' ? '8px 6px 8px 14px' : '8px 14px',
+                        padding: h === '' ? '10px 4px 10px 10px' : '10px 7px',
                         width: h === '' ? 16 : undefined,
-                        fontSize: 10, color: T.textMuted, fontWeight: 700,
+                        fontSize: 12, color: T.textMuted, fontWeight: 700,
                         textTransform: 'uppercase', letterSpacing: '0.06em',
                         borderBottom: `1px solid ${T.border}`,
                         position: 'sticky', top: 0, background: '#fdfdfd',
@@ -921,23 +917,23 @@ export default function Dashboard() {
                     return (
                       <tr key={d.id} className={newIds.has(d.id) ? 'new-row' : ''}
                         style={{ background: idx % 2 === 0 ? '#ffffff' : '#fafafa', borderBottom: `1px solid ${T.border}` }}>
-                        <td style={{ padding: '9px 6px 9px 14px', width: 16 }}>
+                        <td style={{ padding: '11px 4px 11px 10px', width: 16 }}>
                           <div style={{ width: 7, height: 7, borderRadius: '50%', background: sev.text, boxShadow: `0 0 0 2px ${sev.bg}` }} />
                         </td>
-                        <td className="mono" style={{ padding: '9px 14px 9px 0', fontSize: 11, color: T.textMuted, whiteSpace: 'nowrap' }}>
+                        <td className="mono" style={{ padding: '11px 7px 11px 0', fontSize: 14, color: T.textMuted, whiteSpace: 'nowrap' }}>
                           {fmtTime(d.timestamp)}
                         </td>
-                        <td style={{ padding: '11px 14px', fontSize: 13, fontWeight: 700, color: T.text }}>{d.disease}</td>
-                        <td style={{ padding: '9px 14px' }}>
+                        <td style={{ padding: '11px 7px', minWidth: 140, fontSize: 14, fontWeight: 700, color: T.text }}>{d.disease}</td>
+                        <td style={{ padding: '11px 7px' }}>
                           <span className="mono" style={{
-                            fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 99,
+                            fontSize: 14, fontWeight: 700, padding: '2px 6px', borderRadius: 99,
                             color: sev.text, background: sev.bg, border: `1px solid ${sev.border}`, whiteSpace: 'nowrap',
                           }}>{(d.confidence * 100).toFixed(1)}%</span>
                         </td>
-                        <td className="mono" style={{ padding: '9px 14px', fontSize: 11, color: T.textMuted, whiteSpace: 'nowrap' }}>
+                        <td className="mono" style={{ padding: '11px 7px', fontSize: 14, color: T.textMuted, minWidth: 104 }}>
                           {fmtCoords(d.lat, d.lng)}
                         </td>
-                        <td className="mono" style={{ padding: '9px 14px', fontSize: 11, color: T.textFaint }}>{d.frameId}</td>
+                        <td className="mono" style={{ padding: '11px 7px', fontSize: 14, color: T.textFaint }}>{d.frameId}</td>
                       </tr>
                     );
                   })}
@@ -947,7 +943,7 @@ export default function Dashboard() {
           </div>{/* end Col B */}
 
           {/* ── Col C: Sidebar ────────────────────────────────────────────── */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0, overflowY: 'auto' }}>
+          <div className="dashboard-sidebar">
 
             {/* Detection Map */}
             <div style={{ ...card, flexShrink: 0 }}>
@@ -957,14 +953,14 @@ export default function Dashboard() {
                   {([['#dc2626','High'],['#d97706','Med'],['#16a34a','Low']] as const).map(([c,l]) => (
                     <div key={l} style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
                       <div style={{ width: 5, height: 5, borderRadius: '50%', background: c }} />
-                      <span style={{ fontSize: 9, color: T.textSec, fontWeight: 500 }}>{l}</span>
+                      <span style={{ fontSize: 12, color: T.textSec, fontWeight: 500 }}>{l}</span>
                     </div>
                   ))}
                 </div>
               </div>
               <div style={{ padding: 11 }}>
                 <GPSMap detections={detections} key={mapKey} />
-                <div className="mono" style={{ fontSize: 9, color: T.textFaint, marginTop: 5, textAlign: 'center' }}>
+                <div className="mono" style={{ fontSize: 12, color: T.textFaint, marginTop: 5, textAlign: 'center' }}>
                   {BASE_LAT}°N · {BASE_LNG}°E — GPS placeholder
                 </div>
               </div>
@@ -979,7 +975,7 @@ export default function Dashboard() {
                 <button onClick={handleClearLog} style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
                   width: '100%', padding: '8px 12px', borderRadius: 7, cursor: 'pointer',
-                  fontSize: 11, fontWeight: 700, transition: 'all 0.15s',
+                  fontSize: 14, fontWeight: 700, transition: 'all 0.15s',
                   color: '#dc2626', background: 'rgba(220,38,38,0.07)', border: '1px solid rgba(220,38,38,0.2)',
                 }}>
                   🗑 Clear Detection Log
@@ -987,7 +983,7 @@ export default function Dashboard() {
                 <button onClick={exportCSV} style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
                   width: '100%', padding: '8px 12px', borderRadius: 7, cursor: 'pointer',
-                  fontSize: 11, fontWeight: 700, transition: 'all 0.15s',
+                  fontSize: 14, fontWeight: 700, transition: 'all 0.15s',
                   color: '#1d4ed8', background: 'rgba(37,99,235,0.07)', border: '1px solid rgba(37,99,235,0.2)',
                 }}>
                   ↓ Export CSV
@@ -995,7 +991,7 @@ export default function Dashboard() {
                 <button onClick={exportPDF} style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
                   width: '100%', padding: '8px 12px', borderRadius: 7, cursor: 'pointer',
-                  fontSize: 11, fontWeight: 700, transition: 'all 0.15s',
+                  fontSize: 14, fontWeight: 700, transition: 'all 0.15s',
                   color: '#15803d', background: 'rgba(22,163,74,0.07)', border: '1px solid rgba(22,163,74,0.2)',
                 }}>
                   📋 Generate PDF
@@ -1013,7 +1009,7 @@ export default function Dashboard() {
                   const sev   = getSev(pct > 15 ? 0.85 : pct > 8 ? 0.72 : 0.60);
                   return (
                     <div key={d} style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                      <span style={{ fontSize: 9, fontWeight: 600, color: T.textSec, width: 38, flexShrink: 0 }}>
+                      <span style={{ fontSize: 12, fontWeight: 600, color: T.textSec, width: 38, flexShrink: 0 }}>
                         {ABBREV[d]}
                       </span>
                       <div style={{ flex: 1, height: 5, background: T.border, borderRadius: 99, overflow: 'hidden' }}>
@@ -1023,7 +1019,7 @@ export default function Dashboard() {
                         }} />
                       </div>
                       <span className="mono" style={{
-                        fontSize: 9, fontWeight: 700, color: count > 0 ? T.text : T.textFaint,
+                        fontSize: 12, fontWeight: 700, color: count > 0 ? T.text : T.textFaint,
                         width: 14, textAlign: 'right',
                       }}>{count}</span>
                     </div>
@@ -1035,6 +1031,29 @@ export default function Dashboard() {
           </div>{/* end Col C */}
         </div>{/* end grid */}
       </div>{/* end body */}
+      <style jsx>{`
+        .dashboard-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+        .dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(550px, 1fr); gap: 16px; align-items: start; }
+        .dashboard-sidebar { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; min-width: 0; align-items: start; }
+        .source-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+        .stream-controls { min-width: 240px; }
+        .feed-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+        .dashboard-layout button:focus-visible, .dashboard-layout input:focus-visible { outline: 2px solid #2563eb; outline-offset: 3px; }
+        @media (max-width: 900px) {
+          .dashboard-grid { grid-template-columns: minmax(0, 1fr); }
+          .feed-preview { max-height: 560px; }
+          .dashboard-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (max-width: 600px) {
+          .stream-controls { flex-basis: 100% !important; min-width: 0; }
+          .source-controls .feed-actions { padding-top: 0 !important; }
+          .dashboard-sidebar { grid-template-columns: minmax(0, 1fr); }
+          .dashboard-stats > div { flex-direction: column; align-items: flex-start !important; gap: 8px !important; }
+          .dashboard-stats > div > div { max-width: 100%; }
+          .dashboard-header { gap: 10px !important; }
+          .detection-table { max-height: 460px !important; }
+        }
+      `}</style>
     </div>
   );
 }
