@@ -1,4 +1,3 @@
-import asyncio
 from contextlib import asynccontextmanager
 import json
 import uuid
@@ -8,12 +7,11 @@ import cv2
 import numpy as np
 from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
 
 from config import settings
 from database import clear_store, get_detections, insert_detection
 from gps import get_gps
-from stream import is_streaming, start_stream, stop_stream
+from stream import is_streaming, router as stream_router, stop_stream
 from video import jobs, router as video_router
 
 
@@ -21,16 +19,18 @@ from video import jobs, router as video_router
 async def lifespan(app: FastAPI):
     jobs.recover()
     yield
+    await stop_stream()
     await jobs.shutdown()
 
 app = FastAPI(
     title="Paddy Disease Detection API",
-    description="FastAPI backend for YOLOv8 rice disease detection. Set MOCK_MODE=true to run without a drone or model.",
+    description="FastAPI backend for YOLOv8 rice disease detection. MOCK_MODE controls single-image simulation.",
     version="1.0.0",
     lifespan=lifespan,
 )
 
 app.include_router(video_router)
+app.include_router(stream_router)
 
 app.add_middleware(
     CORSMiddleware,
@@ -67,7 +67,6 @@ class ConnectionManager:
 
 
 manager = ConnectionManager()
-_stream_task: asyncio.Task | None = None
 
 
 # ── Health ────────────────────────────────────────────────────────────────────
@@ -133,29 +132,6 @@ async def detect(file: UploadFile = File(...)):
         await manager.broadcast({"type": "detections", "data": events})
 
     return {"detections": events, "annotated_image": annotated_b64}
-
-
-# ── Stream control ────────────────────────────────────────────────────────────
-
-class StreamRequest(BaseModel):
-    rtmp_url: str = "rtmp://localhost/live/drone"
-
-
-@app.post("/stream/start")
-async def stream_start(body: StreamRequest):
-    global _stream_task
-    if is_streaming():
-        raise HTTPException(status_code=400, detail="Stream is already running.")
-    _stream_task = asyncio.create_task(
-        start_stream(body.rtmp_url, manager.broadcast)
-    )
-    return {"status": "started", "rtmp_url": body.rtmp_url, "mock_mode": settings.mock_mode}
-
-
-@app.post("/stream/stop")
-async def stream_stop():
-    await stop_stream()
-    return {"status": "stopped"}
 
 
 # ── Detections log ────────────────────────────────────────────────────────────

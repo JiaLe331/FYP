@@ -3,6 +3,7 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import jsPDF from 'jspdf';
 import { useVideoAnalysis, videoClass, videoTime, type VideoFrame } from './useVideoAnalysis';
+import { useLiveStream } from './useLiveStream';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -25,12 +26,17 @@ interface Detection {
   frameId: string;
 }
 
+type DisplayDetection = Omit<Detection, 'disease' | 'lat' | 'lng'> & {
+  disease: string;
+  lat: number | null;
+  lng: number | null;
+  videoFrame?: VideoFrame;
+};
+
 interface BBox {
   x1: number; y1: number; x2: number; y2: number;
   label: string; conf: string; color: string;
 }
-
-type StreamState  = 'Connected' | 'Disconnected' | 'Connecting';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -50,7 +56,6 @@ const BASE_LAT = 3.1209;
 const BASE_LNG = 101.6559;
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL ?? 'http://localhost:8000';
-const WS_URL      = BACKEND_URL.replace(/^http/, 'ws') + '/ws';
 
 // Maps backend hyphenated class names → dashboard display names (omits 'normal')
 const DISEASE_MAP: Partial<Record<string, DiseaseClass>> = {
@@ -239,33 +244,25 @@ function TelCard({ label, value, unit, bar, barColor }: {
   );
 }
 
-// ─── Mock bounding boxes ──────────────────────────────────────────────────────
-
-const MOCK_BOXES = [
-  { x: 72,  y: 52,  w: 112, h: 78, label: 'BLB',   conf: '91%', color: '#dc2626' },
-  { x: 310, y: 130, w: 90,  h: 68, label: 'BLAST', conf: '74%', color: '#d97706' },
-  { x: 420, y: 72,  w: 76,  h: 60, label: 'BS',    conf: '63%', color: '#16a34a' },
-];
-
 // ─── Dashboard ────────────────────────────────────────────────────────────────
 
 export default function Dashboard() {
-  const wsRef      = useRef<WebSocket | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const video = useVideoAnalysis();
+  const live = useLiveStream(BACKEND_URL);
+  const [liveVisible, setLiveVisible] = useState(false);
+  const streaming = live.active;
+  const streamState = live.status;
   const [pdfError, setPdfError] = useState('');
   const [exportingPDF, setExportingPDF] = useState(false);
 
-  const [streaming, setStreaming]       = useState(false);
-  const [streamState, setStreamState]   = useState<StreamState>('Disconnected');
   const [detections, setDetections]     = useState<Detection[]>([]);
   const [newIds, setNewIds]             = useState<Set<string>>(new Set());
   const [flightSec, setFlightSec]       = useState(847);
   const [mapKey, setMapKey]             = useState(0);
-  const [rtmpUrl, setRtmpUrl]           = useState('rtmp://192.168.1.42:1935/live');
+  const [rtmpUrl, setRtmpUrl]           = useState('rtmp://127.0.0.1:1935/live/drone');
   const [currentFrameId, setCurrentFrameId] = useState('F0000');
-  const [frameRate, setFrameRate]       = useState(0.2); // frames/sec
 
   const [uploadedImage, setUploadedImage]         = useState<string | null>(null);
   const [uploadedImageSize, setUploadedImageSize] = useState<{ w: number; h: number }>({ w: 640, h: 640 });
@@ -283,95 +280,24 @@ export default function Dashboard() {
     const t = setInterval(() => {
       setMapKey(k => k + 1);
       setCurrentFrameId(`F${String(Math.floor(rand(1000, 9999))).padStart(4, '0')}`);
-      setFrameRate(+(rand(0.18, 0.25)).toFixed(2));
     }, 2000);
     return () => clearInterval(t);
   }, []);
 
-  useEffect(() => {
-    if (!streaming) return;
-
-    let mockInterval: ReturnType<typeof setInterval> | null = null;
-
-    const addDetections = (incoming: Detection[]) => {
-      if (incoming.length === 0) return;
-      setDetections(prev => [...incoming, ...prev]);
-      setNewIds(prev => {
-        const n = new Set(prev);
-        incoming.forEach(d => n.add(d.id));
-        return n;
-      });
-      incoming.forEach(d =>
-        setTimeout(() => setNewIds(prev => { const n = new Set(prev); n.delete(d.id); return n; }), 1200)
-      );
-    };
-
-    const startMockFallback = () => {
-      mockInterval = setInterval(() => addDetections([makeDetection(0)]), 5500);
-    };
-
-    const ws = new WebSocket(WS_URL);
-    wsRef.current = ws;
-
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data as string);
-        if (msg.type !== 'detections') return;
-        const mapped: Detection[] = (msg.data as Array<{
-          frame_id: string; timestamp: string; disease: string;
-          confidence: number; lat: number; lng: number;
-        }>).flatMap((e) => {
-          const disease = DISEASE_MAP[e.disease];
-          if (!disease) return [];
-          return [{
-            id:         `DET-${String(++counter).padStart(4, '0')}`,
-            timestamp:  e.timestamp,
-            disease,
-            confidence: e.confidence,
-            lat:        e.lat,
-            lng:        e.lng,
-            frameId:    e.frame_id,
-          }];
-        });
-        addDetections(mapped);
-      } catch { /* ignore malformed messages */ }
-    };
-
-    // Backend unreachable — fall back to mock interval silently
-    ws.onerror = () => { ws.close(); startMockFallback(); };
-
-    return () => {
-      ws.close();
-      wsRef.current = null;
-      if (mockInterval) clearInterval(mockInterval);
-    };
-  }, [streaming]);
-
-  const handleStreamToggle = useCallback(() => {
+  function handleStreamToggle() {
     if (streaming) {
-      fetch(`${BACKEND_URL}/stream/stop`, { method: 'POST' }).catch(() => {});
-      wsRef.current?.close();
-      setStreaming(false);
-      setStreamState('Disconnected');
+      void live.stop();
     } else {
-      setStreamState('Connecting');
-      fetch(`${BACKEND_URL}/stream/start`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rtmp_url: rtmpUrl }),
-      })
-        .then(() => { setStreaming(true); setStreamState('Connected'); })
-        .catch(() => {
-          // Backend unreachable — still start UI in mock mode
-          setStreaming(true);
-          setStreamState('Connected');
-        });
+      video.setVisible(false);
+      setLiveVisible(true);
+      void live.start(rtmpUrl);
     }
-  }, [streaming, rtmpUrl]);
+  }
 
   const handleImageAnalyze = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setLiveVisible(false);
     e.target.value = '';
 
     const objectUrl = URL.createObjectURL(file);
@@ -414,7 +340,6 @@ export default function Dashboard() {
       });
       setImageBboxes(boxes);
 
-      // Add to detection log only when not streaming (WebSocket handles it when streaming)
       if (!streaming) {
         const mapped: Detection[] = data.detections.flatMap(e => {
           const disease = DISEASE_MAP[e.disease];
@@ -621,20 +546,20 @@ export default function Dashboard() {
     }
   }, [detections, totalDet, avgConf, topDisease, flightSec, video.visible, video.job]);
 
-  const streamColor = streamState === 'Connected' ? '#15803d' : streamState === 'Connecting' ? '#b45309' : T.textFaint;
+  const streamColor = streamState === 'Connected' ? '#15803d' : streamState === 'Connecting' || streamState === 'Stopping' ? '#b45309' : streamState === 'Error' ? '#b91c1c' : T.textFaint;
 
   const videoDetections = video.frames.flatMap(f => f.detections.map((d, index) => ({
     id: `${f.frame_id}-${index}`, timestamp: f.analysed_at, disease: videoClass(d.class),
     confidence: d.confidence, lat: null, lng: null, frameId: String(f.frame_number + 1), videoFrame: f,
   }))).reverse();
-  const displayDetections = video.visible ? videoDetections : detections;
-  const displayTotal = video.visible ? videoDetections.length : totalDet;
-  const displayAvg = video.visible ? (displayTotal ? videoDetections.reduce((sum, d) => sum + d.confidence, 0) / displayTotal : 0) : avgConf;
-  const videoCounts = videoDetections.reduce<Record<string, number>>((counts, d) => {
+  const displayDetections: DisplayDetection[] = video.visible ? videoDetections : liveVisible ? live.history : detections;
+  const displayTotal = displayDetections.length;
+  const displayAvg = displayTotal ? displayDetections.reduce((sum, d) => sum + d.confidence, 0) / displayTotal : 0;
+  const displayCounts = displayDetections.reduce<Record<string, number>>((counts, d) => {
     counts[d.disease] = (counts[d.disease] ?? 0) + 1; return counts;
   }, {});
-  const videoTop = Object.entries(videoCounts).sort((a, b) => b[1] - a[1])[0];
-  const displayFrames = video.visible ? video.job?.frames_processed ?? 0 : framesProcessed;
+  const displayTop = Object.entries(displayCounts).sort((a, b) => b[1] - a[1])[0];
+  const displayFrames = video.visible ? video.job?.frames_processed ?? 0 : liveVisible ? live.framesProcessed : framesProcessed;
 
   // ── Render ──────────────────────────────────────────────────────────────────
   return (
@@ -679,7 +604,7 @@ export default function Dashboard() {
             background: '#f3f4f6', border: `1px solid ${T.border}`,
           }}>
             <span style={{ fontSize: 12 }}>🚁</span>
-            <span style={{ fontSize: 12, fontWeight: 600, color: T.textSec }}>DJI Mini 2</span>
+            <span style={{ fontSize: 12, fontWeight: 600, color: T.textSec }}>{liveVisible ? 'RTMP stream' : 'DJI Mini 2'}</span>
             <span style={{ fontSize: 12, color: T.textFaint }}>· YOLOv8</span>
           </div>
         </div>
@@ -696,6 +621,7 @@ export default function Dashboard() {
               <div className="stream-controls" style={{ flex: 1, padding: '10px 14px', flexShrink: 0, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                 <span style={{ fontSize: 12, fontWeight: 600, color: T.textMuted, whiteSpace: 'nowrap' }}>RTMP</span>
                 <input
+                  aria-label="RTMP address"
                   value={rtmpUrl}
                   onChange={e => setRtmpUrl(e.target.value)}
                   disabled={streaming || video.busy}
@@ -706,15 +632,15 @@ export default function Dashboard() {
                     padding: 0, cursor: streaming ? 'default' : 'text',
                   }}
                 />
-                {streaming && (
+                {liveVisible && live.frame && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                     <div style={{ width: 1, height: 12, background: T.border }} />
                     <span className="mono" style={{ fontSize: 12, color: T.textFaint }}>
-                      {currentFrameId}
+                      {live.frame.frame_id}
                     </span>
                     <div style={{ width: 1, height: 12, background: T.border }} />
                     <span style={{ fontSize: 12, color: '#16a34a', fontWeight: 600 }}>
-                      {(frameRate).toFixed(2)} fps
+                      {live.frame.sample_fps === null ? '—' : `${live.frame.sample_fps.toFixed(2)} fps`}
                     </span>
                   </div>
                 )}
@@ -724,7 +650,7 @@ export default function Dashboard() {
                 <input ref={fileInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleImageAnalyze} />
                 <button
                   onClick={() => { video.setVisible(false); fileInputRef.current?.click(); }}
-                  disabled={isAnalyzing || video.busy}
+                  disabled={isAnalyzing || video.busy || streaming}
                   style={{
                     flexShrink: 0, fontSize: 14, fontWeight: 700, padding: '8px 12px', borderRadius: 5,
                     cursor: isAnalyzing ? 'wait' : 'pointer', whiteSpace: 'nowrap',
@@ -736,32 +662,37 @@ export default function Dashboard() {
                   {isAnalyzing ? 'Analysing…' : '📷 Analyse Image'}
                 </button>
                 <input ref={videoInputRef} type="file" accept=".mp4,.mov,.m4v" style={{ display: 'none' }} onChange={e => {
-                  const file = e.target.files?.[0]; e.target.value = ''; if (file) void video.analyse(file);
+                  const file = e.target.files?.[0]; e.target.value = '';
+                  if (file) {
+                    setLiveVisible(false);
+                    void video.analyse(file);
+                  }
                 }} />
                 <button onClick={() => video.busy ? void video.stop() : videoInputRef.current?.click()}
-                  disabled={isAnalyzing || streaming || streamState === 'Connecting' || video.restoring || video.uploading || video.job?.status === 'stopping'}
+                  disabled={isAnalyzing || streaming || video.restoring || video.uploading || video.job?.status === 'stopping'}
                   style={{ fontSize: 14, fontWeight: 700, padding: '8px 12px', borderRadius: 5,
                     cursor: 'pointer', whiteSpace: 'nowrap', border: '1px solid rgba(37,99,235,0.25)',
                     background: 'rgba(37,99,235,0.07)', color: '#2563eb' }}>
                   {video.uploading ? 'Uploading…' : video.job?.status === 'stopping' ? 'Stopping…' : video.busy ? 'Stop Video' : '▷ Analyse Video'}
                 </button>
-                <button onClick={() => { video.setVisible(false); handleStreamToggle(); }} disabled={streamState === 'Connecting' || video.busy} style={{
+                <button onClick={handleStreamToggle} disabled={live.starting || streamState === 'Stopping' || isAnalyzing || video.restoring || video.busy} style={{
                   fontSize: 14, fontWeight: 700, padding: '8px 12px', borderRadius: 6,
                   cursor: streamState === 'Connecting' ? 'wait' : 'pointer', transition: 'all 0.15s',
                   border: `1px solid ${streaming ? 'rgba(220,38,38,0.3)' : streamState === 'Connecting' ? 'rgba(217,119,6,0.3)' : 'rgba(22,163,74,0.3)'}`,
                   background: streaming ? 'rgba(220,38,38,0.07)' : streamState === 'Connecting' ? 'rgba(217,119,6,0.07)' : 'rgba(22,163,74,0.07)',
                   color: streaming ? '#dc2626' : streamState === 'Connecting' ? '#d97706' : '#15803d',
-                }}>{streaming ? 'Stop' : streamState === 'Connecting' ? 'Connecting…' : 'Start Stream'}</button>
+                }}>{streamState === 'Stopping' ? 'Stopping…' : live.starting ? 'Starting…' : streaming ? 'Stop' : 'Start Stream'}</button>
                 </div>
         </div>
 
         {(pdfError || (video.visible && video.error)) && <div role="alert" style={{ padding: '10px 14px', borderRadius: 7, background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' }}>{pdfError || video.error}</div>}
+        {liveVisible && live.error && <div role="alert" style={{ padding: '10px 14px', borderRadius: 7, background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' }}>{live.error}</div>}
 
         {/* ── Stats bar — 4 separate cards ──────────────────────────────── */}
         <div className="dashboard-stats">
           {([
             { label: 'Total Detections', value: String(displayTotal),        sub: 'this session',   accent: '#16a34a' },
-            { label: 'Most Detected',    value: video.visible ? videoTop ? ABBREV[videoTop[0] as DiseaseClass] ?? videoTop[0] : '--' : topDisease ? ABBREV[topDisease[0] as DiseaseClass] : '--', sub: (video.visible ? videoTop?.[0] : topDisease?.[0]) ?? '-', accent: '#dc2626' },
+            { label: 'Most Detected',    value: displayTop ? ABBREV[displayTop[0] as DiseaseClass] ?? displayTop[0] : '--', sub: displayTop?.[0] ?? '-', accent: '#dc2626' },
             { label: 'Avg Confidence',   value: displayTotal > 0 ? `${(displayAvg * 100).toFixed(1)}%` : '--',   sub: 'detection score', accent: '#d97706' },
             { label: 'Frames Processed', value: String(displayFrames), sub: 'extracted',      accent: '#2563eb' },
           ] as const).map(({ label, value, sub, accent }) => (
@@ -798,18 +729,15 @@ export default function Dashboard() {
               {/* Feed header */}
               <div style={cardHead}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                  <div style={{ width: 6, height: 6, borderRadius: '50%', background: streaming ? '#dc2626' : '#d1d5db', flexShrink: 0 }}
-                    className={streaming ? 'live-dot' : ''} />
-                  <span style={{ ...panelTitle }}>{video.visible ? 'Video' : streaming ? 'Live Feed' : 'Feed Offline'}</span>
-                  <span className={streamState === 'Connecting' ? 'connecting' : ''} style={{
+                  <div style={{ width: 6, height: 6, borderRadius: '50%', background: live.frame ? '#dc2626' : '#d1d5db', flexShrink: 0 }}
+                    className={live.frame ? 'live-dot' : ''} />
+                  <span style={{ ...panelTitle }}>{video.visible ? 'Video' : liveVisible ? 'Live Feed' : 'Feed Offline'}</span>
+                  <span role={liveVisible ? 'status' : undefined} className={streamState === 'Connecting' ? 'connecting' : ''} style={{
                     fontSize: 12, fontWeight: 600, color: streamColor,
                     background: streamState === 'Connected' ? 'rgba(22,163,74,0.08)' : streamState === 'Connecting' ? 'rgba(217,119,6,0.08)' : '#f3f4f6',
                     border: `1px solid ${streamState === 'Connected' ? 'rgba(22,163,74,0.2)' : streamState === 'Connecting' ? 'rgba(217,119,6,0.2)' : T.border}`,
                     padding: '1px 6px', borderRadius: 99,
-                  }}>{video.visible ? video.uploading ? 'Uploading' : video.job?.status ?? 'Ready' : streamState}</span>
-                  {streaming && (
-                    <span style={{ fontSize: 12, fontWeight: 700, color: T.textMuted, background: '#f3f4f6', border: `1px solid ${T.border}`, padding: '1px 5px', borderRadius: 4 }}>4K</span>
-                  )}
+                  }}>{video.visible ? video.uploading ? 'Uploading' : video.job?.status ?? 'Ready' : liveVisible ? streamState : 'Disconnected'}</span>
                 </div>
 
               </div>
@@ -823,6 +751,16 @@ export default function Dashboard() {
                     <img src={video.imageUrl} alt="Analysed video frame" style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
                   )
                   : <div style={{ height: '100%', display: 'grid', placeItems: 'center', color: '#94a3b8', fontSize: 14 }}>{video.busy ? 'Preparing video…' : 'No video frame'}</div>
+                ) : liveVisible ? (
+                  live.frame ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img key={live.frame.frame_id} src={`data:image/jpeg;base64,${live.frame.annotated_image}`} alt="Analysed live drone frame"
+                      style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
+                  ) : (
+                    <div style={{ height: '100%', display: 'grid', placeItems: 'center', color: '#94a3b8', fontSize: 14 }}>
+                      {streamState === 'Connecting' ? 'Waiting for the first live frame…' : streamState === 'Stopping' ? 'Stopping stream…' : 'Stream offline'}
+                    </div>
+                  )
                 ) : uploadedImage ? (
                   <>
                     <img
@@ -845,45 +783,6 @@ export default function Dashboard() {
                         color: '#fff', fontSize: 14, fontWeight: 700, padding: '2px 6px',
                       }}
                     >✕ Clear</button>
-                  </>
-                ) : streaming ? (
-                  <>
-                    <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(160deg,#0b1e0d,#0c190e 40%,#071009)' }} />
-                    <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0.35 }}
-                      viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice">
-                      {Array.from({ length: 14 }).map((_, r) =>
-                        Array.from({ length: 22 }).map((_, c) => (
-                          <rect key={`${r}-${c}`} x={c*29} y={r*26} width={27} height={24} rx={1}
-                            fill={`hsl(${118+(r+c)%5*4},${35+(c%3)*6}%,${14+(r%4)*3}%)`} />
-                        ))
-                      )}
-                    </svg>
-                    <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
-                      viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice">
-                      {MOCK_BOXES.map(({ x, y, w, h, label, conf, color }) => (
-                        <g key={label}>
-                          <rect x={x} y={y} width={w} height={h} fill="none" stroke={color} strokeWidth={1.5} />
-                          <rect x={x} y={y-16} width={label.length*7+conf.length*7+16} height={15} fill={color} opacity={0.9} rx={2} />
-                          <text x={x+5} y={y-4} fill="#fff" fontSize={9} fontFamily="'Share Tech Mono',monospace" fontWeight="600">
-                            {label} · {conf}
-                          </text>
-                        </g>
-                      ))}
-                    </svg>
-                    <div className="scan-overlay" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }} />
-                    {/* REC badge */}
-                    <div style={{ position: 'absolute', top: 7, right: 9, display: 'flex', alignItems: 'center', gap: 4, background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)', padding: '2px 7px', borderRadius: 4 }}>
-                      <div className="live-dot" style={{ width: 4, height: 4, borderRadius: '50%', background: '#dc2626' }} />
-                      <span className="mono" style={{ fontSize: 12, color: '#fff', fontWeight: 600 }}>REC</span>
-                    </div>
-                    {/* Detection HUD */}
-                    <div style={{ position: 'absolute', bottom: 7, left: 7, display: 'flex', gap: 4 }}>
-                      {MOCK_BOXES.map(({ label, conf, color }) => (
-                        <div key={label} className="mono" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', border: `1px solid ${color}44`, padding: '2px 6px', borderRadius: 4, fontSize: 12, color, fontWeight: 700 }}>
-                          {label} {conf}
-                        </div>
-                      ))}
-                    </div>
                   </>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: 10, opacity: 0.28 }}>
@@ -922,10 +821,11 @@ export default function Dashboard() {
               {/* ── Current Frame Detections ─────────────────────────────────── */}
               <div style={{ display: 'flex', flexDirection: 'column' }}>
                 {(() => {
-                  const activeBoxes = video.visible ? (video.frame?.detections ?? []).map(d => ({
+                  const frameDetections = video.visible ? video.frame?.detections : live.frame?.detections;
+                  const activeBoxes = video.visible || liveVisible ? (frameDetections ?? []).map(d => ({
                     ...d.bbox, label: ABBREV[videoClass(d.class) as DiseaseClass] ?? videoClass(d.class),
                     conf: `${(d.confidence * 100).toFixed(1)}%`, color: getSev(d.confidence).text,
-                  })) : imageBboxes.length > 0 ? imageBboxes : streaming ? MOCK_BOXES : [];
+                  })) : imageBboxes;
                   return (
                     <>
                       <div style={{ padding: '8px 12px 6px', borderBottom: `1px solid ${T.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
@@ -958,7 +858,7 @@ export default function Dashboard() {
                                 <div style={{ flex: 1, minWidth: 0 }}>
                                   <div style={{ fontSize: 12, fontWeight: 600, color: T.text }}>{fullName}</div>
                                   <div className="mono" style={{ fontSize: 12, color: T.textFaint, marginTop: 2 }}>
-                                    Bbox detected · Frame {video.visible ? (video.frame?.frame_number ?? 0) + 1 : currentFrameId}
+                                    Bbox detected · Frame {video.visible ? (video.frame?.frame_number ?? 0) + 1 : liveVisible ? live.frame?.frame_id : currentFrameId}
                                   </div>
                                 </div>
                                 <span className="mono" style={{
@@ -971,8 +871,8 @@ export default function Dashboard() {
                       ) : (
                         <div style={{ padding: '22px 14px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: 0.7 }}>
                           <div style={{ fontSize: 22, lineHeight: 1 }}>📡</div>
-                          <div style={{ fontSize: 12, color: T.textMuted, fontWeight: 600 }}>{video.visible ? 'No detections in this frame' : 'No active detections'}</div>
-                          <div style={{ fontSize: 12, color: T.textFaint }}>{video.visible ? '' : 'Upload an image or start stream'}</div>
+                          <div style={{ fontSize: 12, color: T.textMuted, fontWeight: 600 }}>{video.visible || (liveVisible && live.frame) ? 'No detections in this frame' : 'No active detections'}</div>
+                          <div style={{ fontSize: 12, color: T.textFaint }}>{video.visible || liveVisible ? '' : 'Upload an image or start stream'}</div>
                         </div>
                       )}
                     </>
@@ -1013,6 +913,7 @@ export default function Dashboard() {
                 <tbody>
                   {displayDetections.map((d, idx) => {
                     const sev = getSev(d.confidence);
+                    const recordedFrame = d.videoFrame;
                     return (
                       <tr key={d.id} className={newIds.has(d.id) ? 'new-row' : ''}
                         style={{ background: idx % 2 === 0 ? '#ffffff' : '#fafafa', borderBottom: `1px solid ${T.border}` }}>
@@ -1020,7 +921,7 @@ export default function Dashboard() {
                           <div style={{ width: 7, height: 7, borderRadius: '50%', background: sev.text, boxShadow: `0 0 0 2px ${sev.bg}` }} />
                         </td>
                         <td className="mono" style={{ padding: '11px 7px 11px 0', fontSize: 14, color: T.textMuted, whiteSpace: 'nowrap' }}>
-                          {video.visible && 'videoFrame' in d ? <button onClick={() => video.setSelected(d.videoFrame)} style={{ color: '#15803d', cursor: 'pointer', textDecoration: 'underline' }}>{videoTime(d.videoFrame.video_seconds)}</button> : fmtTime(d.timestamp)}
+                          {video.visible && recordedFrame ? <button onClick={() => video.setSelected(recordedFrame)} style={{ color: '#15803d', cursor: 'pointer', textDecoration: 'underline' }}>{videoTime(recordedFrame.video_seconds)}</button> : fmtTime(d.timestamp)}
                         </td>
                         <td style={{ padding: '11px 7px', minWidth: 140, fontSize: 14, fontWeight: 700, color: T.text }}>{d.disease}</td>
                         <td style={{ padding: '11px 7px' }}>
@@ -1058,10 +959,16 @@ export default function Dashboard() {
                 </div>
               </div>
               <div style={{ padding: 11 }}>
-                <GPSMap detections={video.visible ? [] : detections} key={mapKey} />
-                <div className="mono" style={{ fontSize: 12, color: T.textFaint, marginTop: 5, textAlign: 'center' }}>
-                  {BASE_LAT}°N · {BASE_LNG}°E — GPS placeholder
-                </div>
+                {liveVisible ? (
+                  <div style={{ padding: '24px 0', textAlign: 'center', color: T.textMuted }}>Live GPS unavailable</div>
+                ) : (
+                  <>
+                    <GPSMap detections={video.visible ? [] : detections} key={mapKey} />
+                    <div className="mono" style={{ fontSize: 12, color: T.textFaint, marginTop: 5, textAlign: 'center' }}>
+                      {BASE_LAT}°N · {BASE_LNG}°E — GPS placeholder
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
@@ -1071,7 +978,7 @@ export default function Dashboard() {
                 <div style={panelTitle}>Session Actions</div>
               </div>
               <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 7 }}>
-                <button onClick={video.visible ? video.clear : handleClearLog} disabled={video.busy} style={{
+                <button onClick={video.visible ? video.clear : liveVisible ? live.clear : handleClearLog} disabled={video.busy} style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
                   width: '100%', padding: '8px 12px', borderRadius: 7, cursor: 'pointer',
                   fontSize: 14, fontWeight: 700, transition: 'all 0.15s',
@@ -1079,7 +986,7 @@ export default function Dashboard() {
                 }}>
                   🗑 Clear Detection Log
                 </button>
-                <button onClick={video.visible ? video.exportCSV : exportCSV} disabled={video.visible && !video.job} style={{
+                <button onClick={video.visible ? video.exportCSV : exportCSV} disabled={liveVisible || (video.visible && !video.job)} style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
                   width: '100%', padding: '8px 12px', borderRadius: 7, cursor: 'pointer',
                   fontSize: 14, fontWeight: 700, transition: 'all 0.15s',
@@ -1087,7 +994,7 @@ export default function Dashboard() {
                 }}>
                   ↓ Export CSV
                 </button>
-                <button onClick={exportPDF} disabled={exportingPDF || (video.visible && (video.busy || !video.job))} style={{
+                <button onClick={exportPDF} disabled={liveVisible || exportingPDF || (video.visible && (video.busy || !video.job))} style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
                   width: '100%', padding: '8px 12px', borderRadius: 7, cursor: 'pointer',
                   fontSize: 14, fontWeight: 700, transition: 'all 0.15s',
@@ -1103,7 +1010,7 @@ export default function Dashboard() {
               <div style={{ ...panelTitle, marginBottom: 9 }}>Disease Classes</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                 {DISEASES.map(d => {
-                  const count = (video.visible ? videoCounts[d] : diseaseCount[d]) ?? 0;
+                  const count = displayCounts[d] ?? 0;
                   const pct   = displayTotal > 0 ? (count / displayTotal) * 100 : 0;
                   const sev   = getSev(pct > 15 ? 0.85 : pct > 8 ? 0.72 : 0.60);
                   return (
