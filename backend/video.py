@@ -20,6 +20,7 @@ import cv2
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
+from video_gps import VideoGPS
 
 # Video is isolated from the existing image-inference implementation.
 BACKEND_DIR = Path(__file__).resolve().parent
@@ -143,9 +144,11 @@ class VideoJobs:
         with self.storage_lock, path.open() as handle:
             return [json.loads(line) for i, line in enumerate(handle) if i >= after]
 
-    def start(self, directory: Path, name: str, options: Options, source: str) -> dict:
+    def start(self, directory: Path, name: str, options: Options, source: str,
+              gps: VideoGPS | None = None, srt_name: str | None = None) -> dict:
         job = {
             "id": directory.name, "filename": name, "source": source,
+            "srt_filename": srt_name, "gps_cues": len(gps.cues) if gps else 0,
             "status": "queued", "created_at": utc_now(), "finished_at": None,
             "interval_seconds": options.interval_seconds, "confidence": options.confidence,
             "frames_processed": 0, "disease_observations": 0, "normal_observations": 0,
@@ -155,10 +158,10 @@ class VideoJobs:
         self.save(job)
         self.current = job
         self.stop_requested = False
-        self.task = asyncio.create_task(self.run(directory, options))
+        self.task = asyncio.create_task(self.run(directory, options, gps))
         return dict(job)
 
-    async def run(self, directory: Path, options: Options):
+    async def run(self, directory: Path, options: Options, gps: VideoGPS | None):
         job = self.current
         started = time.perf_counter()
         cap = None
@@ -193,11 +196,13 @@ class VideoJobs:
                 detections, annotated = await asyncio.to_thread(run_inference, frame, options.confidence)
                 inference_ms = (time.perf_counter() - inference_started) * 1000
                 index = job["frames_processed"]
+                latitude, longitude = gps.position(timestamp) if gps else (None, None)
                 record = {
                     "index": index, "frame_id": f"{job['id']}-{frame_number}",
-                    "frame_number": frame_number, "video_seconds": round(timestamp, 3),
+                    "frame_number": frame_number, "video_seconds": timestamp,
                     "analysed_at": utc_now(), "inference_ms": round(inference_ms, 1),
-                    "lat": None, "lng": None, "detections": detections,
+                    "lat": latitude, "lng": longitude,
+                    "detections": [{**d, "lat": latitude, "lng": longitude} for d in detections],
                     "image_url": f"/video/jobs/{job['id']}/frames/{index}.jpg",
                 }
                 await asyncio.to_thread(self.write_frame, directory, record, annotated)
@@ -283,7 +288,8 @@ def new_directory() -> Path:
 @router.post("/jobs", status_code=202)
 async def upload_video(file: UploadFile = File(...),
                        interval_seconds: float = Form(2, ge=0.2, le=30),
-                       confidence: float = Form(0.25, ge=0.01, le=1)):
+                       confidence: float = Form(0.25, ge=0.01, le=1),
+                       srt: UploadFile | None = File(None)):
     await reserve()
     directory = None
     try:
@@ -292,6 +298,16 @@ async def upload_video(file: UploadFile = File(...),
         options = Options(interval_seconds=interval_seconds, confidence=confidence)
         if file.size is not None and file.size > settings.video_max_bytes:
             raise HTTPException(413, "Video exceeds the upload size limit.")
+        gps = None
+        srt_name = None
+        if srt is not None:
+            subtitle = Path(srt.filename or "")
+            if subtitle.suffix.lower() != ".srt" or subtitle.stem.casefold() != Path(file.filename).stem.casefold():
+                raise HTTPException(400, "Choose the SRT with the same name as the video.")
+            if srt.size is not None and srt.size > 64 * 1024 * 1024:
+                raise HTTPException(413, "Subtitle exceeds the 64 MB limit.")
+            gps = await asyncio.to_thread(VideoGPS, srt.file)
+            srt_name = subtitle.name
         directory = new_directory()
         size = 0
         with (directory / "source.mp4").open("wb") as handle:
@@ -302,7 +318,7 @@ async def upload_video(file: UploadFile = File(...),
                 await asyncio.to_thread(handle.write, chunk)
         if not size:
             raise HTTPException(400, "The uploaded video is empty.")
-        return jobs.start(directory, Path(file.filename).name, options, "Uploaded recording")
+        return jobs.start(directory, Path(file.filename).name, options, "Uploaded recording", gps, srt_name)
     except BaseException:
         if directory:
             shutil.rmtree(directory, ignore_errors=True)
@@ -310,6 +326,8 @@ async def upload_video(file: UploadFile = File(...),
         raise
     finally:
         await file.close()
+        if srt is not None:
+            await srt.close()
 
 
 @router.get("/jobs/latest")
@@ -358,7 +376,7 @@ def export_csv(job_id: str):
             index += 1
             disease = "Blast (Leaf Blast)" if det["class"] == "blast" else det["class"].replace("-", " ").title()
             writer.writerow([f"DET-{index:04d}", frame["analysed_at"], disease,
-                             f"{det['confidence'] * 100:.1f}", "", "", frame["frame_id"]])
+                             f"{det['confidence'] * 100:.1f}", frame.get("lat"), frame.get("lng"), frame["frame_id"]])
     return Response(output.getvalue(), media_type="text/csv", headers={
         "Content-Disposition": f'attachment; filename="detections_video_{job_id}.csv"'})
 

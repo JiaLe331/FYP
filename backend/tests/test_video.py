@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import csv
+import io
 import threading
 import time
 
@@ -136,6 +137,52 @@ def test_history_counts_and_csv(client, clip, monkeypatch):
     parsed = list(csv.reader(rows[1:]))
     assert all(row[4:6] == ['', ''] for row in parsed)
     assert {row[2] for row in parsed} == {'Blast (Leaf Blast)', 'Normal'}
+
+
+def test_video_srt_positions_follow_source_time(client, clip, monkeypatch):
+    api, store = client
+    original = video.run_inference
+    detections = [{'class': 'normal', 'confidence': .8, 'bbox': dict(x1=0, y1=0, x2=4, y2=4)}]
+    monkeypatch.setattr(video, 'run_inference', lambda *args: (detections, original(*args)[1]))
+    subtitles = (
+        '1\n00:00:00,000 --> 00:00:02,000\n[latitude: -3.12] [longitude: 101.65]\n\n'
+        '2\n00:00:02,000 --> 00:00:03,000\n[latitude: 0] [longitude: 0]\n\n'
+        '3\n00:00:04,000 --> 00:00:04,500\n[latitude: 0] [longitude: -71.01]\n'
+    ).replace('\n', '\r\n').encode('utf-8-sig')
+    files = {'file': ('clip.MP4', clip), 'srt': ('CLIP.SRT', subtitles)}
+    response = api.post('/video/jobs', files=files)
+    assert response.status_code == 202
+    job_id = response.json()['id']
+    job = finished(api, job_id)
+    assert (job['status'], job['srt_filename'], job['gps_cues']) == ('completed', 'CLIP.SRT', 2)
+    frames = api.get(f'/video/jobs/{job_id}/records').json()['frames']
+    assert [(f['lat'], f['lng']) for f in frames] == [(-3.12, 101.65), (None, None), (0, -71.01)]
+    assert all((f['detections'][0]['lat'], f['detections'][0]['lng']) == (f['lat'], f['lng']) for f in frames)
+    assert video.VideoJobs(store.root).records(job_id) == frames
+    rows = list(csv.DictReader(api.get(f'/video/jobs/{job_id}/export.csv').text.splitlines()))
+    assert [(r['Latitude'], r['Longitude']) for r in rows] == [('-3.12', '101.65'), ('', ''), ('0.0', '-71.01')]
+
+
+def test_wrong_or_unusable_video_subtitles(client, clip):
+    api, _ = client
+    files = {'file': ('clip.mp4', clip), 'srt': ('other.srt', b'')}
+    assert api.post('/video/jobs', files=files).status_code == 400
+    files['srt'] = ('clip.srt', b'1\n00:00:00,000 --> 00:00:06,000\n[latitude: 91] [longitude: 20]\n')
+    response = api.post('/video/jobs', files=files)
+    assert response.status_code == 202
+    job = finished(api, response.json()['id'])
+    assert job['status'] == 'completed' and job['gps_cues'] == 0
+    assert job['latest_frame']['lat'] is None and job['latest_frame']['lng'] is None
+
+
+def test_submillisecond_frames_stay_inside_their_gps_cue():
+    gps = video.VideoGPS(io.BytesIO(
+        b'1\n00:00:00,000 --> 00:00:01,000\n[latitude: 3] [longitude: 100]\n\n'
+        b'2\n00:00:01,000 --> 00:00:02,000\n[latitude: 4] [longitude: 101]\n'
+    ))
+    assert gps.position(.9996) == (3, 100)
+    assert gps.position(1.0) == gps.position(1.9996) == (4, 101)
+    assert gps.position(2.0) == (None, None)
 
 
 def test_recover_interrupted_job(client, clip):

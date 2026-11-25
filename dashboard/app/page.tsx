@@ -2,8 +2,11 @@
 
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import jsPDF from 'jspdf';
+import dynamic from 'next/dynamic';
 import { useVideoAnalysis, videoClass, videoTime, type VideoFrame } from './useVideoAnalysis';
 import { useLiveStream } from './useLiveStream';
+
+const RecordedLocationMap = dynamic(() => import('./RecordedLocationMap'), { ssr: false });
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -250,6 +253,13 @@ export default function Dashboard() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const video = useVideoAnalysis();
+  const mappedFrame = video.selected ?? video.frame;
+  const [mapSelectionRevision, setMapSelectionRevision] = useState(0);
+
+  function selectRecordedFrame(frame: VideoFrame) {
+    video.setSelected(frame);
+    setMapSelectionRevision(n => n + 1);
+  }
   const live = useLiveStream(BACKEND_URL);
   const [liveVisible, setLiveVisible] = useState(false);
   const streaming = live.active;
@@ -411,7 +421,7 @@ export default function Dashboard() {
     let reportIndex = 0;
     const reportRows = sourceJob ? savedFrames.flatMap(frame => frame.detections.map(d => ({
       id: `DET-${String(++reportIndex).padStart(4, '0')}`, time: videoTime(frame.video_seconds),
-      disease: videoClass(d.class), confidence: d.confidence, lat: null, lng: null,
+      disease: videoClass(d.class), confidence: d.confidence, lat: frame.lat, lng: frame.lng,
       frameId: String(frame.frame_number + 1),
     }))) : detections.map(d => ({ ...d, time: fmtTime(d.timestamp) }));
     const reportTotal = sourceJob ? reportRows.length : totalDet;
@@ -468,7 +478,7 @@ export default function Dashboard() {
     doc.setTextColor(17, 24, 39);
     doc.setFontSize(9);
     doc.setFont('helvetica', 'bold');
-    doc.text('DETECTION LOG', margin, y);
+    doc.text(sourceJob ? 'DETECTION LOG  /  GPS is the drone position at capture' : 'DETECTION LOG', margin, y);
     doc.setDrawColor(229, 231, 235);
     doc.line(margin, y + 1.5, pageW - margin, y + 1.5);
     y += 6;
@@ -514,8 +524,8 @@ export default function Dashboard() {
       doc.text(`${(conf * 100).toFixed(1)}%`, cols[3].x + 1, y + 3.8);
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(107, 114, 128);
-      doc.text(d.lat?.toFixed(5) ?? '--',   cols[4].x + 1, y + 3.8);
-      doc.text(d.lng?.toFixed(5) ?? '--',   cols[5].x + 1, y + 3.8);
+      doc.text(d.lat?.toFixed(sourceJob ? 6 : 5) ?? '--',   cols[4].x + 1, y + 3.8);
+      doc.text(d.lng?.toFixed(sourceJob ? 6 : 5) ?? '--',   cols[5].x + 1, y + 3.8);
       doc.text(d.frameId,          cols[6].x + 1, y + 3.8);
       doc.setDrawColor(229, 231, 235);
       doc.line(margin, y + rowH, pageW - margin, y + rowH);
@@ -550,7 +560,7 @@ export default function Dashboard() {
 
   const videoDetections = video.frames.flatMap(f => f.detections.map((d, index) => ({
     id: `${f.frame_id}-${index}`, timestamp: f.analysed_at, disease: videoClass(d.class),
-    confidence: d.confidence, lat: null, lng: null, frameId: String(f.frame_number + 1), videoFrame: f,
+    confidence: d.confidence, lat: f.lat, lng: f.lng, frameId: String(f.frame_number + 1), videoFrame: f,
   }))).reverse();
   const displayDetections: DisplayDetection[] = video.visible ? videoDetections : liveVisible ? live.history : detections;
   const displayTotal = displayDetections.length;
@@ -661,11 +671,11 @@ export default function Dashboard() {
                 >
                   {isAnalyzing ? 'Analysing…' : '📷 Analyse Image'}
                 </button>
-                <input ref={videoInputRef} type="file" accept=".mp4,.mov,.m4v" style={{ display: 'none' }} onChange={e => {
-                  const file = e.target.files?.[0]; e.target.value = '';
-                  if (file) {
+                <input ref={videoInputRef} type="file" multiple accept=".mp4,.mov,.m4v,.srt" aria-label="Recorded video and matching GPS subtitles" style={{ display: 'none' }} onChange={e => {
+                  const files = Array.from(e.target.files ?? []); e.target.value = '';
+                  if (files.length) {
                     setLiveVisible(false);
-                    void video.analyse(file);
+                    void video.analyse(files);
                   }
                 }} />
                 <button onClick={() => video.busy ? void video.stop() : videoInputRef.current?.click()}
@@ -683,6 +693,7 @@ export default function Dashboard() {
                   color: streaming ? '#dc2626' : streamState === 'Connecting' ? '#d97706' : '#15803d',
                 }}>{streamState === 'Stopping' ? 'Stopping…' : live.starting ? 'Starting…' : streaming ? 'Stop' : 'Start Stream'}</button>
                 </div>
+                <p style={{ padding: '0 14px 8px', fontSize: 12, color: T.textMuted }}>For recorded GPS, select the video and its matching .SRT together in Analyse Video.</p>
         </div>
 
         {(pdfError || (video.visible && video.error)) && <div role="alert" style={{ padding: '10px 14px', borderRadius: 7, background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' }}>{pdfError || video.error}</div>}
@@ -896,7 +907,7 @@ export default function Dashboard() {
               <table style={{ width: '100%', minWidth: 540, borderCollapse: 'collapse' }}>
                 <thead>
                   <tr>
-                    {['', 'Time', 'Disease', 'Confidence', 'Coordinates', 'Frame'].map((h, i) => (
+                    {['', 'Time', 'Disease', 'Confidence', video.visible ? 'Drone coordinates' : 'Coordinates', 'Frame'].map((h, i) => (
                       <th key={h || `col-${i}`} style={{
                         textAlign: 'left',
                         padding: h === '' ? '10px 4px 10px 10px' : '10px 7px',
@@ -916,12 +927,15 @@ export default function Dashboard() {
                     const recordedFrame = d.videoFrame;
                     return (
                       <tr key={d.id} className={newIds.has(d.id) ? 'new-row' : ''}
-                        style={{ background: idx % 2 === 0 ? '#ffffff' : '#fafafa', borderBottom: `1px solid ${T.border}` }}>
+                        onClick={recordedFrame ? () => selectRecordedFrame(recordedFrame) : undefined}
+                        style={{ cursor: recordedFrame ? 'pointer' : undefined,
+                          background: recordedFrame && video.selected?.frame_id === recordedFrame.frame_id
+                            ? '#eef6ff' : idx % 2 === 0 ? '#ffffff' : '#fafafa', borderBottom: `1px solid ${T.border}` }}>
                         <td style={{ padding: '11px 4px 11px 10px', width: 16 }}>
                           <div style={{ width: 7, height: 7, borderRadius: '50%', background: sev.text, boxShadow: `0 0 0 2px ${sev.bg}` }} />
                         </td>
                         <td className="mono" style={{ padding: '11px 7px 11px 0', fontSize: 14, color: T.textMuted, whiteSpace: 'nowrap' }}>
-                          {video.visible && recordedFrame ? <button onClick={() => video.setSelected(recordedFrame)} style={{ color: '#15803d', cursor: 'pointer', textDecoration: 'underline' }}>{videoTime(recordedFrame.video_seconds)}</button> : fmtTime(d.timestamp)}
+                          {video.visible && recordedFrame ? <button type="button" title="Show this frame and its drone location" style={{ color: '#15803d', cursor: 'pointer', textDecoration: 'underline' }}>{videoTime(recordedFrame.video_seconds)}</button> : fmtTime(d.timestamp)}
                         </td>
                         <td style={{ padding: '11px 7px', minWidth: 140, fontSize: 14, fontWeight: 700, color: T.text }}>{d.disease}</td>
                         <td style={{ padding: '11px 7px' }}>
@@ -931,7 +945,7 @@ export default function Dashboard() {
                           }}>{(d.confidence * 100).toFixed(1)}%</span>
                         </td>
                         <td className="mono" style={{ padding: '11px 7px', fontSize: 14, color: T.textMuted, minWidth: 104 }}>
-                          {d.lat !== null && d.lng !== null ? fmtCoords(d.lat, d.lng) : '—'}
+                          {d.lat != null && d.lng != null ? (recordedFrame ? `${d.lat.toFixed(6)}, ${d.lng.toFixed(6)}` : fmtCoords(d.lat, d.lng)) : '—'}
                         </td>
                         <td className="mono" style={{ padding: '11px 7px', fontSize: 14, color: T.textFaint }}>{d.frameId}</td>
                       </tr>
@@ -948,22 +962,28 @@ export default function Dashboard() {
             {/* Detection Map */}
             <div style={{ ...card, flexShrink: 0 }}>
               <div style={cardHead}>
-                <span style={panelTitle}>Detection Map</span>
-                <div style={{ display: 'flex', gap: 7 }}>
+                <span style={panelTitle}>{video.visible ? 'Drone location at capture' : 'Detection Map'}</span>
+                {!video.visible && <div style={{ display: 'flex', gap: 7 }}>
                   {([['#dc2626','High'],['#d97706','Med'],['#16a34a','Low']] as const).map(([c,l]) => (
                     <div key={l} style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
                       <div style={{ width: 5, height: 5, borderRadius: '50%', background: c }} />
                       <span style={{ fontSize: 12, color: T.textSec, fontWeight: 500 }}>{l}</span>
                     </div>
                   ))}
-                </div>
+                </div>}
               </div>
               <div style={{ padding: 11 }}>
-                {liveVisible ? (
+                {video.visible ? (
+                  mappedFrame?.lat != null && mappedFrame?.lng != null ? (
+                    <RecordedLocationMap lat={mappedFrame.lat} lng={mappedFrame.lng} selectionRevision={mapSelectionRevision} />
+                  ) : <span style={{ color: T.textMuted }}>{!video.job?.srt_filename ? 'GPS unavailable · No SRT supplied'
+                    : !video.job.gps_cues ? 'GPS unavailable · No valid coordinates in SRT'
+                    : !mappedFrame ? 'Waiting for video frame…' : 'GPS unavailable for this frame'}</span>
+                ) : liveVisible ? (
                   <div style={{ padding: '24px 0', textAlign: 'center', color: T.textMuted }}>Live GPS unavailable</div>
                 ) : (
                   <>
-                    <GPSMap detections={video.visible ? [] : detections} key={mapKey} />
+                    <GPSMap detections={detections} key={mapKey} />
                     <div className="mono" style={{ fontSize: 12, color: T.textFaint, marginTop: 5, textAlign: 'center' }}>
                       {BASE_LAT}°N · {BASE_LNG}°E — GPS placeholder
                     </div>

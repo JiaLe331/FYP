@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useState } from 'react';
 
 export type VideoDetection = { class: string; confidence: number; bbox: { x1: number; y1: number; x2: number; y2: number } };
-export type VideoFrame = { index: number; frame_id: string; frame_number: number; video_seconds: number; analysed_at: string; image_url: string; detections: VideoDetection[] };
+export type VideoFrame = { index: number; frame_id: string; frame_number: number; video_seconds: number; analysed_at: string; image_url: string; lat: number | null; lng: number | null; detections: VideoDetection[] };
 type VideoJob = {
   id: string; filename: string; status: string; revision: number; frames_processed: number;
   progress: number; duration_seconds?: number; latest_frame: VideoFrame | null; error: string | null;
+  srt_filename?: string | null; gps_cues?: number;
 };
 const API = process.env.NEXT_PUBLIC_BACKEND_URL ?? 'http://localhost:8000';
 const running = (job: VideoJob | null) => !!job && ['queued', 'running', 'stopping'].includes(job.status);
@@ -91,12 +92,22 @@ export function useVideoAnalysis() {
     return () => { cancelled = true; };
   }, [target]);
 
-  async function analyse(file: File) {
+  async function analyse(files: File[]) {
     setVisible(true); setError('');
+    const videos = files.filter(f => /\.(mp4|mov|m4v)$/i.test(f.name));
+    const subtitles = files.filter(f => /\.srt$/i.test(f.name));
+    if (videos.length !== 1 || subtitles.length > 1 || files.length !== videos.length + subtitles.length) {
+      setError('Select one video and, for drone GPS, its matching SRT file.'); return;
+    }
+    const [file] = videos, [srt] = subtitles;
+    if (srt && file.name.replace(/\.[^.]+$/, '').toLowerCase() !== srt.name.slice(0, -4).toLowerCase()) {
+      setError('Choose the SRT with the same name as the video.'); return;
+    }
     if (file.size > 500 * 1024 * 1024) { setError('Choose a video smaller than 500 MB.'); return; }
     setUploading(true);
     try {
       const form = new FormData();
+      if (srt) form.append('srt', srt);
       form.append('file', file); form.append('interval_seconds', '2'); form.append('confidence', '0.25');
       const next = await request<VideoJob>('/video/jobs', { method: 'POST', body: form });
       setSelected(null); setFrame(null); setFrames([]); setJob(next);
